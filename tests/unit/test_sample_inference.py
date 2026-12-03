@@ -3,6 +3,7 @@ import pandas as pd
 import pytest
 
 from app.services.sample_inference import SampleInferenceService as S
+from tests.conftest import make_skyline_long
 
 
 class TestNumericColumns:
@@ -70,3 +71,59 @@ class TestGuessConditions:
     ])
     def test_no_grouping_returns_none(self, names):
         assert S.guess_conditions(names) is None
+
+
+class TestLongLayout:
+    """A file with one row per lipid and sample (a Skyline export) has no
+    sample columns: its samples are the values of a column. Regression
+    (2026-12-03): the sidebar asked for sample columns and the Transform
+    tab called 'Replicate' metadata to remove, so a user could not convert
+    one."""
+
+    def test_skyline_export(self):
+        layout = S.long_layout(make_skyline_long())
+        assert layout.lipid_column == 'Molecule'
+        assert layout.sample_column == 'Replicate'
+        assert layout.samples[:4] == ('ATGLi_1', 'ATGLi_2', 'ATGLi_3', 'CON_1')
+        assert len(layout.samples) == 12
+        assert layout.value_columns == ('Area',)
+        assert layout.repeated_pairs == 0
+
+    def test_a_class_column_first_is_not_the_lipid_names(self):
+        df = make_skyline_long()
+        df = df[['Molecule List Name'] + [c for c in df.columns
+                                          if c != 'Molecule List Name']]
+        layout = S.long_layout(df)
+        assert (layout.lipid_column, layout.sample_column) == (
+            'Molecule', 'Replicate',
+        )
+
+    def test_a_lipid_twice_in_one_sample_is_counted(self):
+        df = make_skyline_long()
+        again = df.head(2).assign(**{'Precursor Adduct': '[M+H]'})
+        layout = S.long_layout(pd.concat([df, again], ignore_index=True))
+        assert layout.repeated_pairs == 2
+        assert layout.repeated_example == ('MG(P-11:0)', 'ATGLi_1')
+
+    def test_several_intensity_columns_are_all_offered(self):
+        df = make_skyline_long().assign(**{'Total Area': 1.0})
+        assert S.long_layout(df).value_columns == ('Area', 'Total Area')
+
+    def test_one_row_per_lipid_is_not_long(self):
+        df = pd.DataFrame({
+            'lipid': ['PC 34:1', 'PE 36:2', 'TG 52:2'],
+            'class': ['PC', 'PE', 'TG'],
+            'KO-1': [1.0, 2.0, 3.0],
+            'KO-2': [4.0, 5.0, 6.0],
+        })
+        assert S.long_layout(df) is None
+
+    def test_an_adduct_column_is_not_the_samples(self):
+        # Every lipid seen as two adducts: two rows each, but the samples
+        # are columns.
+        df = pd.DataFrame({
+            'lipid': ['PC 34:1', 'PC 34:1', 'PE 36:2', 'PE 36:2'],
+            'Adduct': ['[M+H]', '[M+Na]', '[M+H]', '[M+Na]'],
+            'KO-1': [1.0, 2.0, 3.0, 4.0],
+        })
+        assert S.long_layout(df) is None

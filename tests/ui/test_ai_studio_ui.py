@@ -847,6 +847,25 @@ def test_transform_opens_before_the_experiment_is_confirmed():
     assert "dq_chat_shown" not in shown
 
 
+def test_a_long_format_file_is_sent_to_transform_not_asked_for_columns():
+    """Regression (2026-12-03): a Skyline export got the 'Pick the
+    columns that are samples' step, which a file with one row per lipid
+    and sample cannot answer, and its user was stuck there."""
+    at = AppTest.from_function(
+        transform_unlock_script, default_timeout=DEFAULT_TIMEOUT,
+    ).run()
+    assert not at.exception
+    notes = [i.value for i in at.sidebar.info]
+    assert any(
+        "one row per lipid and sample" in n and "`sample`" in n
+        and "Transform to Generic" in n
+        for n in notes
+    ), notes
+    assert not [
+        m for m in at.sidebar.multiselect if m.key == 'studio_sample_cols_select'
+    ]
+
+
 def sample_families_script():
     """Render the Sample Columns block over a LipidSearch-like export: two
     measurement families with a column per sample, plus per-lipid RT."""

@@ -23,6 +23,7 @@ from app.models.experiment import ExperimentConfig
 from app.workflows.ai_chat import AIChatWorkflow
 
 from tests.ai_turns import finish
+from tests.conftest import make_skyline_long
 from tests.evals import cases as C
 from tests.evals import reference_analysis as ref
 from tests.evals.scorers import score_case
@@ -81,6 +82,9 @@ def load_dataset(name: str):
         return df, ExperimentConfig(
             conditions_list=["WT", "KO", "KO2"], number_of_samples_list=[3, 3, 3],
         )
+    if name == C.SKYLINE_LONG:
+        # Raw, pre-Generic data: the Transform tab needs no experiment.
+        return make_skyline_long(), None
     if name == C.APP:
         return None, None
     if name == C.STUDIO:

@@ -306,6 +306,20 @@ def display_studio_sidebar() -> None:
         render_standard_format_advisory_sidebar()
         return
 
+    # One row per lipid and sample: there are no sample columns to pick
+    # until Transform to Generic has made them.
+    layout = SampleInferenceService.long_layout(studio_df)
+    if layout is not None:
+        st.sidebar.subheader("Sample Columns")
+        st.sidebar.info(
+            f"This file has one row per lipid and sample: its "
+            f"{len(layout.samples)} samples are the values of "
+            f"`{layout.sample_column}`, not columns. Convert it in "
+            f"**Transform to Generic**, which needs none of these steps, "
+            f"then upload the converted file here or on the main pipeline."
+        )
+        return
+
     sample_cols_result = _display_sample_columns_sidebar(studio_df)
     if sample_cols_result is None:
         return

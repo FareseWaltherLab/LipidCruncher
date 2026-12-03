@@ -429,7 +429,9 @@ def test_every_case_is_scored_against_the_pipeline_where_it_can_be():
                 C.CANONICAL, C.RAW_REPEATS, C.PG_CORRELATION, C.CANONICAL_BQC,
             ), case.id
         if case.expect_table:
-            assert case.tab == "transform" and case.dataset == C.STUDIO, case.id
+            assert case.tab == "transform" and case.dataset in (
+                C.STUDIO, C.SKYLINE_LONG,
+            ), case.id
 
 
 def test_a_miscolored_direction_chart_fails_usability():

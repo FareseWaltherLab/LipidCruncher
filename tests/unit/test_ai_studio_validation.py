@@ -10,6 +10,7 @@ from app.services.format_detection import DataFormat
 from app.workflows.ai_chat import (
     AIChatWorkflow,
 )
+from tests.conftest import make_skyline_long
 
 
 # =========================================================================
@@ -131,3 +132,46 @@ class TestDiagnosticInSession:
     def test_no_diagnostic_no_preanalysis(self, generic_df):
         session = AIChatWorkflow.start_transform_session(generic_df)
         assert "Pre-Analysis" not in session.schema_context
+
+
+class TestLongFormat:
+    """Regression (2026-12-03): a Skyline export (one row per lipid and
+    replicate) was told its sample columns were Precursor Charge, Area,
+    Background, ... and that 'Replicate' was metadata to remove, and the
+    AI was told to use that guess."""
+
+    def test_the_diagnostic_names_the_sample_column(self):
+        result = AIChatWorkflow.diagnose_format(make_skyline_long())
+        assert result.is_supported is False
+        assert result.long_layout.sample_column == 'Replicate'
+        assert "one row per lipid and sample" in result.message
+        assert "the values of `Replicate`" in result.message
+        assert "`Area`" in result.message
+        assert "Metadata columns to remove" not in result.message
+        assert result.intensity_columns == []
+
+    def test_the_ai_is_told_to_pivot_on_it(self):
+        df = make_skyline_long()
+        session = AIChatWorkflow.start_transform_session(
+            df, AIChatWorkflow.diagnose_format(df),
+        )
+        context = session.schema_context
+        assert "long format" in context
+        assert "the values of `Replicate`" in context
+        assert "**Intensity values**: `Area`" in context
+        assert "Metadata columns to remove" not in context
+        assert "more than one row" not in context
+
+    def test_a_lipid_twice_in_one_sample_is_raised_with_both(self):
+        df = make_skyline_long()
+        df = pd.concat(
+            [df, df.head(1).assign(**{'Precursor Adduct': '[M+H]'})],
+            ignore_index=True,
+        )
+        diagnostic = AIChatWorkflow.diagnose_format(df)
+        assert "`MG(P-11:0)` in `ATGLi_1`" in diagnostic.message
+        context = AIChatWorkflow.start_transform_session(
+            df, diagnostic,
+        ).schema_context
+        assert "1 lipid–sample pairs have more than one row" in context
+        assert "Never sum, average or silently keep one" in context

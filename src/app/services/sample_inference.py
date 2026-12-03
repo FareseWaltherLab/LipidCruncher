@@ -6,7 +6,8 @@ to. Every guess is only a default the user reviews and edits.
 
 import re
 from collections import Counter
-from typing import Dict, List, Optional, Sequence
+from dataclasses import dataclass
+from typing import Dict, List, Optional, Sequence, Tuple
 
 import pandas as pd
 
@@ -20,6 +21,40 @@ _FAMILY = re.compile(r'^(?P<family>[^\[\]]+)\[(?P<sample>[^\[\]]+)\]$')
 _REPLICATE_SUFFIX = re.compile(
     r'(?:[\s_\-.]+(?:rep(?:licate)?)?[\s_\-.]*)?\d+$', re.IGNORECASE,
 )
+
+# Words in a column name that say it holds the measured values of a
+# long-format file: 'Area', 'Total Area', 'Intensity'.
+_VALUE_WORDS = frozenset({
+    'area', 'intensity', 'height', 'abundance', 'value', 'concentration',
+    'amount', 'response', 'quantity',
+})
+
+# A sum composition or chain ('34:1'): marks a column of lipid names.
+_CHAIN = re.compile(r'\d+:\d+')
+
+
+@dataclass(frozen=True)
+class LongLayout:
+    """A file with one row per lipid and sample (long format), so the
+    samples are the values of a column rather than columns.
+
+    Attributes:
+        lipid_column: The column of lipid names.
+        sample_column: The column whose values name the samples.
+        samples: Those values, in the order they first appear.
+        value_columns: The columns that may hold the intensities: those
+            named for it ('Area', 'Intensity', ...), else every numeric
+            column that is not metadata. Exactly one means it is known.
+        repeated_pairs: Lipid–sample pairs on more than one row (the same
+            lipid as another adduct or transition).
+        repeated_example: One such pair, (lipid, sample).
+    """
+    lipid_column: str
+    sample_column: str
+    samples: Tuple[str, ...]
+    value_columns: Tuple[str, ...]
+    repeated_pairs: int = 0
+    repeated_example: Optional[Tuple[str, str]] = None
 
 
 class SampleInferenceService:
@@ -94,3 +129,66 @@ class SampleInferenceService:
         if len(counts) < 2 or max(counts.values()) < 2:
             return None
         return guesses
+
+    @staticmethod
+    def long_layout(df: pd.DataFrame) -> Optional[LongLayout]:
+        """Whether the file has one row per lipid and sample, and how.
+
+        The lipid names are the text column whose distinct values most often
+        hold a chain ('34:1'; the first text column if none do), and most lipids
+        must be on more than one row. The samples are the other text
+        column, not named like metadata, of which a lipid's rows carry more
+        than half the values (the most values, if several do): a Skyline
+        export's 'Replicate'. A class column fails this, as each lipid has
+        one class.
+
+        Returns:
+            The layout, or None for a file with a row per lipid.
+        """
+        # Distinct values only: string tests on every row of a long file
+        # take seconds, and the sidebar runs this on every rerun.
+        distinct = {
+            c: pd.Series(df[c].dropna().unique()).astype(str)
+            for c in df.columns if df[c].dtype == object
+        }
+        text = [c for c, v in distinct.items() if v.str.contains('[A-Za-z]').any()]
+        if len(text) < 2:
+            return None
+        lipid = max(text, key=lambda c: distinct[c].str.contains(_CHAIN).mean())
+        if df[lipid].value_counts().median() < 2:
+            return None
+
+        sample, most = None, 1
+        for col in text:
+            if col == lipid or SampleInferenceService.looks_like_metadata(col):
+                continue
+            n = df[col].nunique()
+            per_lipid = df.groupby(lipid)[col].nunique().mean()
+            if n > most and per_lipid / n > 0.5:
+                sample, most = col, n
+        if sample is None:
+            return None
+
+        numeric = [
+            c for c in df.columns
+            if c not in (lipid, sample)
+            and pd.api.types.is_numeric_dtype(df[c])
+            and not SampleInferenceService.looks_like_metadata(c)
+        ]
+        named = [
+            c for c in numeric
+            if _VALUE_WORDS & set(re.split(r'[^a-z]+', str(c).lower()))
+        ]
+        pairs = df.groupby([lipid, sample]).size()
+        repeated = pairs[pairs > 1]
+        return LongLayout(
+            lipid_column=str(lipid),
+            sample_column=str(sample),
+            samples=tuple(str(s) for s in df[sample].dropna().unique()),
+            value_columns=tuple(str(c) for c in (named or numeric)),
+            repeated_pairs=len(repeated),
+            repeated_example=(
+                tuple(str(v) for v in repeated.index[0]) if len(repeated)
+                else None
+            ),
+        )

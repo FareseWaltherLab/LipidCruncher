@@ -16,6 +16,7 @@ from ..services.format_detection import (
     DataFormat,
     looks_like_metadata_name,
 )
+from ..services.sample_inference import LongLayout, SampleInferenceService
 from .ai_chat_shared import _repeated_lipids_note
 
 
@@ -30,6 +31,8 @@ class FormatDiagnosticResult:
         lipid_name_column: Guessed lipid name column (if UNKNOWN format).
         intensity_columns: Guessed intensity columns (if UNKNOWN format).
         metadata_columns: Guessed metadata columns to remove (if UNKNOWN format).
+        long_layout: Set when the file has one row per lipid and sample;
+            the column guesses above are then empty.
     """
     detected_format: DataFormat
     is_supported: bool
@@ -37,6 +40,7 @@ class FormatDiagnosticResult:
     lipid_name_column: Optional[str] = None
     intensity_columns: List[str] = None
     metadata_columns: List[str] = None
+    long_layout: Optional[LongLayout] = None
 
     def __post_init__(self):
         # Default mutable fields
@@ -89,6 +93,41 @@ _RAW_IMPORT_NOTE = (
 )
 
 
+def _long_layout_message(layout: LongLayout) -> str:
+    """The Transform tab's first message for a file with one row per
+    lipid and sample."""
+    shown = ", ".join(f"`{s}`" for s in layout.samples[:6])
+    if len(layout.samples) > 6:
+        shown += f", ... ({len(layout.samples)} in all)"
+    if len(layout.value_columns) == 1:
+        values = f"`{layout.value_columns[0]}`"
+    else:
+        values = (
+            "one of " + ", ".join(f"`{c}`" for c in layout.value_columns[:8])
+            + " — tell me which"
+        )
+    parts = [
+        "Your file has **one row per lipid and sample** (long format), so "
+        "its samples are not columns yet. Here's what I found:\n",
+        f"- **Lipid names column**: `{layout.lipid_column}`",
+        f"- **Samples**: the values of `{layout.sample_column}` — {shown}",
+        f"- **Intensities**: {values}",
+        "\nConverting it gives one row per lipid and one column per sample; "
+        "every other column is dropped.",
+    ]
+    if layout.repeated_pairs:
+        lipid, sample = layout.repeated_example
+        parts.append(
+            f"\n⚠️ {layout.repeated_pairs:,} lipid–sample pairs have more than "
+            f"one row (e.g. `{lipid}` in `{sample}`): the same lipid measured "
+            "as another adduct or transition. Those rows are on different "
+            "signal scales, so I won't add or average them — tell me which "
+            "to keep."
+        )
+    parts.append("\nWould you like me to transform this data to Generic format?")
+    return "\n".join(parts)
+
+
 class TransformWorkflow:
     """The Transform to Generic tab: diagnose the upload, then turn the
     model's code into a checked Generic-format table. Static methods only;
@@ -119,6 +158,18 @@ class TransformWorkflow:
                     f"No transformation needed — upload it directly to "
                     f"LipidCruncher using the main pipeline."
                 ),
+            )
+
+        # One row per lipid and sample: no column is a sample, and the
+        # per-column guess below would call the sample column metadata.
+        layout = SampleInferenceService.long_layout(df)
+        if layout is not None:
+            return FormatDiagnosticResult(
+                detected_format=detected,
+                is_supported=False,
+                message=_long_layout_message(layout),
+                lipid_name_column=layout.lipid_column,
+                long_layout=layout,
             )
 
         # UNKNOWN format — analyze columns
@@ -211,12 +262,20 @@ class TransformWorkflow:
         Returns:
             A new ChatSession in DATA_TRANSFORM mode with schema context.
         """
-        from ..services.ai_chat.prompt_templates import build_diagnostic_context
+        from ..services.ai_chat.prompt_templates import (
+            build_diagnostic_context,
+            build_long_layout_context,
+        )
 
         schema = SchemaExtractorService.extract_schema(source_df)
 
         # Append diagnostic context if format is unknown
-        if (diagnostic is not None
+        if diagnostic is not None and diagnostic.long_layout is not None:
+            schema = (
+                f"{schema}\n\n"
+                f"{build_long_layout_context(diagnostic.long_layout)}"
+            )
+        elif (diagnostic is not None
                 and not diagnostic.is_supported):
             diag_context = build_diagnostic_context(
                 lipid_name_column=diagnostic.lipid_name_column,

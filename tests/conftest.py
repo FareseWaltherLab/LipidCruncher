@@ -98,6 +98,40 @@ def make_dataframe(
     return pd.DataFrame(data)
 
 
+def make_skyline_long(n_lipids: int = 15) -> pd.DataFrame:
+    """A Skyline export in long format, as a user sent it on 2026-12-03:
+    one row per lipid and replicate, the replicate's name in 'Replicate'
+    and the intensity in 'Area' (4 conditions x 3 replicates).
+
+    Area is lipid number x 1,000 + replicate number, so every value is
+    distinct and says where it came from.
+    """
+    replicates = [
+        f'{c}_{i}' for c in ('ATGLi', 'CON', 'KLH45', 'WAKEUP') for i in (1, 2, 3)
+    ]
+    rows = []
+    for n in range(n_lipids):
+        lipid = f'PC({30 + n}:1)' if n else 'MG(P-11:0)'
+        for r, replicate in enumerate(replicates, start=1):
+            rows.append({
+                'Molecule': lipid,
+                'Molecule List Name': lipid.split('(')[0],
+                'Replicate': replicate,
+                'Precursor Mz': 262.2377 + n,
+                'Precursor Adduct': '[M+NH4]',
+                'Precursor Charge': 1,
+                'Fragment Ion': 'precursor',
+                'Product Mz': 262.2377 + n,
+                'Product Adduct': '[M+NH4]',
+                'Product Charge': 1,
+                'Retention Time': 15.0 + n / 10,
+                'Area': float((n + 1) * 1000 + r),
+                'Background': float(r * 10),
+                'Peak Rank': 1,
+            })
+    return pd.DataFrame(rows)
+
+
 # =============================================================================
 # Shared Fixtures
 # =============================================================================

@@ -35,7 +35,7 @@ class TransformReport:
     as in the upload (see ``compare_to_upload``): a warning that values
     may have moved to other lipids and were also changed.
     """
-    rows_uploaded: int
+    lipids_uploaded: int
     rows_result: int
     lipids_removed: Tuple[str, ...]
     lipids_not_in_upload: Tuple[str, ...]
@@ -50,10 +50,10 @@ class TransformReport:
 
     def summary(self) -> str:
         """One line for the assistant message."""
-        kept = self.rows_uploaded - len(self.lipids_removed)
+        kept = self.lipids_uploaded - len(self.lipids_removed)
         if kept:
             parts = [
-                f"{kept:,} of {self.rows_uploaded:,} lipids kept, "
+                f"{kept:,} of {self.lipids_uploaded:,} lipids kept, "
                 f"{len(self.lipids_removed):,} removed",
             ]
             if self.lipids_not_in_upload:
@@ -462,7 +462,9 @@ class DataTransformerService:
                     reordered.append(str(col))
 
         return TransformReport(
-            rows_uploaded=len(source_df),
+            # Distinct names: a long-format upload repeats each lipid
+            # once per sample.
+            lipids_uploaded=len(dict.fromkeys(source_names)),
             rows_result=len(result_df),
             lipids_removed=tuple(
                 n for n in dict.fromkeys(source_names) if n not in result_set

@@ -8,6 +8,7 @@ import pandas as pd
 import pytest
 
 from app.services.ai_chat.data_transformer import DataTransformerService
+from tests.conftest import make_skyline_long
 
 
 # ---------------------------------------------------------------------------
@@ -390,7 +391,7 @@ class TestCompareToUpload:
         )
         assert result.success is True, result.validation_errors
         report = result.report
-        assert report.rows_uploaded == 1394
+        assert report.lipids_uploaded == 1394
         assert report.rows_result == 757
         assert len(report.lipids_removed) == 637
         assert report.lipids_not_in_upload == ()
@@ -406,6 +407,22 @@ class TestCompareToUpload:
             "5 columns dropped"
         )
         assert "0 values changed" in report.summary()
+
+    def test_a_long_upload_counts_lipids_not_rows(self):
+        """Regression (2026-12-03): pivoting 15 lipids x 12 replicates
+        reported '180 of 180 lipids kept', counting the upload's rows."""
+        source = make_skyline_long()
+        code = (
+            "result_df = df.pivot(index='Molecule', columns='Replicate', "
+            "values='Area').reset_index()\n"
+            "result_df.columns.name = None\n"
+        )
+        result = DataTransformerService.execute_transformation(code, source)
+        assert result.success is True, result.validation_errors
+        assert result.report.lipids_uploaded == 15
+        assert result.report.summary().startswith(
+            "15 of 15 lipids kept, 0 removed; 12 sample columns"
+        )
 
     def test_changed_filled_and_missing_values_are_counted(self):
         source = pd.DataFrame({

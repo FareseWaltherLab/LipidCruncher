@@ -481,6 +481,56 @@ def build_diagnostic_context(
     return "\n".join(parts)
 
 
+def build_long_layout_context(layout) -> str:
+    """The pre-analysis for a file with one row per lipid and sample
+    (a ``SampleInferenceService.long_layout``), in place of
+    ``build_diagnostic_context``, whose per-column guess would call the
+    sample column metadata."""
+    samples = ", ".join(f"`{s}`" for s in layout.samples[:10])
+    if len(layout.samples) > 10:
+        samples += f" ... ({len(layout.samples)} total)"
+    if len(layout.value_columns) == 1:
+        values = f"`{layout.value_columns[0]}`"
+    else:
+        values = (
+            "one of " + ", ".join(f"`{c}`" for c in layout.value_columns[:10])
+            + " — ask the user which, unless they have said"
+        )
+    parts = [
+        "## Pre-Analysis of Data Structure\n",
+        "The system has already analyzed this data: it is in **long "
+        "format**, one row per lipid and sample. Use this as a starting "
+        "point — the user may correct it.\n",
+        f"- **Lipid names column**: `{layout.lipid_column}`",
+        f"- **Sample names**: the values of `{layout.sample_column}` "
+        f"({len(layout.samples)} samples: {samples}). `{layout.sample_column}` "
+        "is not metadata: each of its values becomes one sample column of "
+        "result_df.",
+        f"- **Intensity values**: {values}",
+        "- Every other column is per-row metadata and is dropped.",
+        "\nPivot it with `df.pivot(index=<lipid names>, columns=<sample "
+        "names>, values=<intensities>).reset_index()`, so result_df has the "
+        "lipid names first and then one column per sample.",
+    ]
+    if layout.repeated_pairs:
+        lipid, sample = layout.repeated_example
+        parts.append(
+            f"\n**{layout.repeated_pairs} lipid–sample pairs have more than "
+            f"one row** (e.g. `{lipid}` in `{sample}`): the same lipid "
+            "measured as another adduct, transition or polarity, on a "
+            "different signal scale. `pivot` refuses them. Never sum, "
+            "average or silently keep one of them (`pivot_table` averages "
+            "by default; `aggfunc='first'` keeps whichever row comes "
+            "first): ask the user which rows to keep (for example one "
+            "adduct), unless they have said."
+        )
+    parts.append(
+        "\nWhen generating transformation code, use these assignments "
+        "unless the user specifies otherwise."
+    )
+    return "\n".join(parts)
+
+
 def lipidcruncher_questions_system_prompt() -> str:
     """System prompt for the LipidCruncher Questions tab.
 

@@ -47,9 +47,12 @@ result_df = transform(df)
 User: "My data is in long format with columns: lipid, sample_id, value"
 ```python
 def transform(df):
-    pivoted = df.pivot_table(
-        index='lipid', columns='sample_id', values='value', aggfunc='first'
+    # pivot, not pivot_table: a lipid with two rows in one sample (another
+    # adduct) raises here instead of being averaged or dropped unseen.
+    pivoted = df.pivot(
+        index='lipid', columns='sample_id', values='value'
     ).reset_index()
+    pivoted.columns.name = None
     return pivoted
 
 result_df = transform(df)

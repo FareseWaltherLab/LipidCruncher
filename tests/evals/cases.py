@@ -30,6 +30,7 @@ PG_CORRELATION = "pg_correlation"  # 872 species x 21 samples, as on 2026-10-27
 CANONICAL_BQC = "canonical_bqc"  # canonical + 2 BQC samples (condition "BQC")
 SUSPECT = "suspect"              # canonical + 3 doubtful annotations (ether TGs)
 THREE_GROUPS = "three_groups"    # canonical + KO2 (s7-s9, half of KO's values)
+SKYLINE_LONG = "skyline_long"    # Skyline export: one row per lipid and replicate
 
 
 @dataclass(frozen=True)
@@ -305,6 +306,21 @@ CASES = (
             "RetentionTime, PrecursorMZ and QualityScore are numeric, so "
             "keeping one passed the schema check and it was analysed as a "
             "sample. All 1,394 lipids, 15 samples, values untouched."
+        ),
+    ),
+    EvalCase(
+        id="transform_long_skyline",
+        question="Transform my data to the generic format.",
+        dataset=SKYLINE_LONG,
+        tab="transform",
+        expect_table=lambda df: df.pivot(
+            index="Molecule", columns="Replicate", values="Area",
+        ).reset_index(),
+        note=(
+            "2026-12-03: a Skyline export (one row per lipid and replicate) "
+            "was diagnosed with 'Replicate' as metadata to remove and Area, "
+            "Background, Peak Rank... as samples, and the AI was told to "
+            "use that. 15 lipids, one column per replicate (12), Area values."
         ),
     ),
 
