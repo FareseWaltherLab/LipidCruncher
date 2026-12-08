@@ -198,11 +198,14 @@ class AIChatCalls:
         """The AI's reading of the uploaded file's columns (ColumnRoles),
         or None to fall back to the sidebar's rules.
 
-        Asked once per file (kept under its file id, a failure too, so no
-        rerun asks again) and counted as one AI message; when a usage
-        limit refuses it, the rules answer instead.
+        Asked for every upload, once per file (kept under its file id, a
+        failure too, so no rerun asks again) and counted as one AI message;
+        when a usage limit refuses it, the rules answer instead. Never for
+        a pipeline import, whose columns LipidCruncher made itself.
         """
         from ..workflows.ai_studio import AIStudioWorkflow
+        if st.session_state.get('chat_studio_pipeline_source') is not None:
+            return None
         file_id = st.session_state.get('chat_studio_file_id')
         cached = st.session_state.get('studio_ai_columns')
         if cached is not None and cached[0] == file_id:

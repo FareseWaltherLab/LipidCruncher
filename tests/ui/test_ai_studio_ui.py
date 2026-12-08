@@ -1015,29 +1015,47 @@ class TestNonStandardUpload:
 
 
 def ai_columns_script():
-    """Full AI Studio page over an upload with no intensity[*] columns:
-    the wide file below, or the Skyline long one when the test sets
-    '_test_long'. Tabs are stubbed out; only the sidebar matters."""
+    """Full AI Studio page over the data '_test_kind' names: 'wide' (the
+    default; an upload with numeric metadata), 'long' (the Skyline
+    export), 'intensity' (an upload with intensity[*] columns) or 'import'
+    (the main pipeline's raw data). Tabs are stubbed out; only the sidebar
+    matters."""
     import streamlit as st
     import pandas as pd
     from app.adapters.streamlit_adapter import StreamlitAdapter
     StreamlitAdapter.initialize_session_state()
 
     if st.session_state.get('chat_studio_df_original') is None:
-        if st.session_state.get('_test_long'):
+        kind = st.session_state.get('_test_kind', 'wide')
+        lipids = ['PC 34:1', 'PE 36:2', 'TG 52:2']
+        if kind == 'long':
             from tests.conftest import make_skyline_long
             df = make_skyline_long()
+        elif kind in ('intensity', 'import'):
+            df = pd.DataFrame({
+                'LipidMolec': lipids,
+                'intensity[s1]': [1.0, 2.0, 3.0],
+                'intensity[s2]': [4.0, 5.0, 6.0],
+                'intensity[s3]': [7.0, 8.0, 9.0],
+            })
         else:
             df = pd.DataFrame({
-                'feature': ['PC 34:1', 'PE 36:2', 'TG 52:2'],
+                'feature': lipids,
                 'PrecursorMZ': [760.6, 744.6, 876.8],
                 'Peak Rank': [1, 1, 2],
                 'KO_1': [1.0, 2.0, 3.0],
                 'KO_2': [4.0, 5.0, 6.0],
             })
-        StreamlitAdapter.store_studio_upload(df, 'upload-1', None)
-        # The uploader widget is empty in a test: keep the stored file.
-        StreamlitAdapter.set_studio_upload_kept(True)
+        if kind == 'import':
+            # As import_studio_pipeline_data leaves it.
+            st.session_state.chat_studio_df = df
+            st.session_state.chat_studio_df_original = df
+            st.session_state.chat_studio_file_id = '_pipeline_import'
+            st.session_state.chat_studio_pipeline_source = 'raw'
+        else:
+            StreamlitAdapter.store_studio_upload(df, 'upload-1', None)
+            # The uploader widget is empty in a test: keep the stored file.
+            StreamlitAdapter.set_studio_upload_kept(True)
 
     import app.ui.ai_studio.tabs as tabs
     from app.ui.ai_studio_page import display_ai_studio_page
@@ -1088,7 +1106,7 @@ class TestAIReadsTheColumns:
         at = AppTest.from_function(
             ai_columns_script, default_timeout=DEFAULT_TIMEOUT,
         )
-        at.session_state['_test_long'] = True
+        at.session_state['_test_kind'] = 'long'
         at.run()
         assert not at.exception
         assert any(
@@ -1123,3 +1141,33 @@ class TestAIReadsTheColumns:
         ms = at.sidebar.multiselect(key='studio_sample_cols_select')
         assert ms.value == ['Peak Rank', 'KO_1', 'KO_2']
         assert not any("Suggested by the AI" in c.value for c in at.sidebar.caption)
+
+    def test_an_upload_with_intensity_columns_is_read_too(self, monkeypatch):
+        """The user (2026-12-08): every upload, not only unusual ones."""
+        calls = self._ai_answers(monkeypatch, (
+            '{"layout": "wide", "lipid_column": "LipidMolec", '
+            '"non_sample_columns": ["intensity[s3]"], '
+            '"reason": "s3 is a blank."}'
+        ))
+        at = AppTest.from_function(
+            ai_columns_script, default_timeout=DEFAULT_TIMEOUT,
+        )
+        at.session_state['_test_kind'] = 'intensity'
+        at.run()
+        assert not at.exception
+        assert len(calls) == 1
+        ms = at.sidebar.multiselect(key='studio_sample_cols_select')
+        assert ms.value == ['intensity[s1]', 'intensity[s2]']
+        assert 'intensity[s3]' in ms.options
+
+    def test_a_pipeline_import_is_not_sent_to_the_ai(self, monkeypatch):
+        calls = self._ai_answers(monkeypatch, '{}')
+        at = AppTest.from_function(
+            ai_columns_script, default_timeout=DEFAULT_TIMEOUT,
+        )
+        at.session_state['_test_kind'] = 'import'
+        at.run()
+        assert not at.exception
+        assert calls == []
+        # The rules list its intensity[*] columns for a Yes/No, as before.
+        assert any("Auto-detected **3**" in c.value for c in at.sidebar.caption)

@@ -243,3 +243,16 @@ def test_the_ai_picks_one_measurement_per_sample():
     assert list(roles.sample_columns) == [
         "Area[WT1]", "Area[WT2]", "Area[KO1]", "Area[KO2]",
     ]
+
+
+def test_the_ai_reads_a_generic_upload():
+    """An upload already in Generic shape is read too (2026-12-08): every
+    intensity[...] column is a sample."""
+    df = ref.load_canonical().rename(columns=lambda c: c.replace(
+        "concentration[", "intensity["))
+    roles = AIStudioWorkflow.detect_column_roles(df)
+    assert roles is not None, "no usable answer"
+    assert roles.layout == "wide"
+    assert list(roles.sample_columns) == [
+        c for c in df.columns if c.startswith("intensity[")
+    ]
