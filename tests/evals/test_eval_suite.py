@@ -11,10 +11,16 @@ catalog change:
 
 Scoring lives in ``scorers.py`` and is unit-tested separately, so a failure
 here means the *AI's answer* regressed, not the grader.
+
+The API key comes from ``ANTHROPIC_API_KEY``, else from
+``.streamlit/secrets.toml``, where the app reads it locally; it is set only
+while these tests run.
 """
 import os
 import re
+import tomllib
 import warnings
+from pathlib import Path
 
 import pandas as pd
 import pytest
@@ -28,13 +34,34 @@ from tests.evals import cases as C
 from tests.evals import reference_analysis as ref
 from tests.evals.scorers import score_case
 
-pytestmark = [
-    pytest.mark.eval,
-    pytest.mark.skipif(
-        not os.environ.get("ANTHROPIC_API_KEY"),
-        reason="eval suite needs ANTHROPIC_API_KEY",
-    ),
-]
+pytestmark = pytest.mark.eval
+
+SECRETS = Path(__file__).resolve().parents[2] / ".streamlit" / "secrets.toml"
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _api_key():
+    """The key from the environment, else from the app's local secrets
+    file, for this module's tests only: the rest of the suite stays
+    offline, and the key is never put in a shell's environment (Claude
+    Code reads ANTHROPIC_API_KEY for its own login)."""
+    if os.environ.get("ANTHROPIC_API_KEY"):
+        yield
+        return
+    key = None
+    if SECRETS.is_file():
+        with SECRETS.open("rb") as f:
+            key = tomllib.load(f).get("ANTHROPIC_API_KEY")
+    if not key:
+        pytest.skip(
+            "eval suite needs ANTHROPIC_API_KEY (environment or "
+            ".streamlit/secrets.toml)"
+        )
+    os.environ["ANTHROPIC_API_KEY"] = key
+    try:
+        yield
+    finally:
+        del os.environ["ANTHROPIC_API_KEY"]
 
 FIXTURES = os.path.join(os.path.dirname(__file__), "..", "fixtures")
 
