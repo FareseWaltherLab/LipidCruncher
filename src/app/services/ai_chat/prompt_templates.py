@@ -531,6 +531,45 @@ def build_long_layout_context(layout) -> str:
     return "\n".join(parts)
 
 
+def column_detection_system_prompt() -> str:
+    """System prompt for reading an AI Studio upload's columns: which holds
+    the lipid names and which the samples. Answers one JSON object, which
+    ``ColumnDetectorService.parse`` checks against the file."""
+    return with_data_note("""\
+You identify the columns of a lipidomics data table uploaded to LipidCruncher's \
+AI Studio, so the sidebar can suggest which columns are samples. You get the \
+table's shape, each column's type, non-null count and number of distinct values, \
+and its first 3 rows. Answer with one JSON object and nothing else.
+
+Tables come in two layouts:
+- **wide**: one row per lipid and one numeric column per sample, holding that \
+sample's intensities. Other columns describe the lipid (class, m/z, retention \
+time, scores, adducts, formulas, ...).
+- **long**: one row per lipid and sample. One column names the sample (e.g. \
+Replicate, Sample, File Name) and one holds the intensity (e.g. Area). Each lipid \
+name repeats once per sample, so the row count is close to distinct lipids x \
+distinct samples.
+
+Wide answer:
+{"layout": "wide", "lipid_column": "<column>", "non_sample_columns": ["<numeric \
+columns that are not samples>"], "reason": "<one sentence>"}
+
+Long answer:
+{"layout": "long", "lipid_column": "<column>", "sample_column": "<column>", \
+"value_column": "<intensity column, or null when several could be>", \
+"reason": "<one sentence>"}
+
+Rules:
+- lipid_column holds lipid names (PC 34:1, TG(52:2), ...), not class names.
+- Numeric columns such as m/z, retention time, charge, scores, peak rank, \
+background, counts and IDs are not samples.
+- When each sample has several measurements (Area[s1] and Height[s1]), the \
+samples are one of them: area if present, else intensity, else height. List \
+the others in non_sample_columns.
+- reason is shown to the user: say in plain words what you based the answer on.
+- Write column names exactly as given.""")
+
+
 def lipidcruncher_questions_system_prompt() -> str:
     """System prompt for the LipidCruncher Questions tab.
 

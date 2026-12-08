@@ -281,6 +281,8 @@ def test_page_states_how_the_data_is_used():
     assert len(notice) == 1
     assert "saved on the LipidCruncher server" in notice[0]
     assert "first 3 rows" in notice[0]
+    # Sent on upload too, for the sidebar's suggestion (2026-12-08).
+    assert "once when you upload a file" in notice[0]
     assert "does not use this data to train" in notice[0]
 
 
@@ -1010,3 +1012,114 @@ class TestNonStandardUpload:
         assert _marker_value(at, 'dq_counts:') == '[4, 3, 3, 3, 2]'
         # WT-3's value in the first row of the file.
         assert _marker_value(at, 'dq_s4:') == '0.409898992'
+
+
+def ai_columns_script():
+    """Full AI Studio page over an upload with no intensity[*] columns:
+    the wide file below, or the Skyline long one when the test sets
+    '_test_long'. Tabs are stubbed out; only the sidebar matters."""
+    import streamlit as st
+    import pandas as pd
+    from app.adapters.streamlit_adapter import StreamlitAdapter
+    StreamlitAdapter.initialize_session_state()
+
+    if st.session_state.get('chat_studio_df_original') is None:
+        if st.session_state.get('_test_long'):
+            from tests.conftest import make_skyline_long
+            df = make_skyline_long()
+        else:
+            df = pd.DataFrame({
+                'feature': ['PC 34:1', 'PE 36:2', 'TG 52:2'],
+                'PrecursorMZ': [760.6, 744.6, 876.8],
+                'Peak Rank': [1, 1, 2],
+                'KO_1': [1.0, 2.0, 3.0],
+                'KO_2': [4.0, 5.0, 6.0],
+            })
+        StreamlitAdapter.store_studio_upload(df, 'upload-1', None)
+        # The uploader widget is empty in a test: keep the stored file.
+        StreamlitAdapter.set_studio_upload_kept(True)
+
+    import app.ui.ai_studio.tabs as tabs
+    from app.ui.ai_studio_page import display_ai_studio_page
+    tabs.display_transform_chat = lambda df: None
+    tabs.display_data_questions_chat = lambda df: None
+    display_ai_studio_page()
+
+
+class TestAIReadsTheColumns:
+    """The AI suggests which columns are which on upload (2026-12-08); the
+    sidebar's rules stand in when it gives no usable answer."""
+
+    @staticmethod
+    def _ai_answers(monkeypatch, answer: str) -> list:
+        from app.services.ai_chat.ai_client import AIClientService
+        calls = []
+
+        def reply(**kwargs):
+            calls.append(kwargs)
+            return answer
+        monkeypatch.setattr(AIClientService, 'complete', staticmethod(reply))
+        return calls
+
+    def test_the_ai_suggestion_prefills_the_sample_picker(self, monkeypatch):
+        self._ai_answers(monkeypatch, (
+            '{"layout": "wide", "lipid_column": "feature", '
+            '"non_sample_columns": ["PrecursorMZ", "Peak Rank"], '
+            '"reason": "KO_1 and KO_2 are the intensities."}'
+        ))
+        at = AppTest.from_function(
+            ai_columns_script, default_timeout=DEFAULT_TIMEOUT,
+        ).run()
+        assert not at.exception
+        # The rules alone would also pick 'Peak Rank' (not a metadata name).
+        ms = at.sidebar.multiselect(key='studio_sample_cols_select')
+        assert ms.value == ['KO_1', 'KO_2']
+        assert any(
+            "Suggested by the AI: KO_1 and KO_2 are the intensities." in c.value
+            for c in at.sidebar.caption
+        )
+
+    def test_a_long_reading_sends_the_file_to_transform(self, monkeypatch):
+        self._ai_answers(monkeypatch, (
+            '{"layout": "long", "lipid_column": "Molecule", '
+            '"sample_column": "Replicate", "value_column": "Area", '
+            '"reason": "Each lipid repeats once per replicate."}'
+        ))
+        at = AppTest.from_function(
+            ai_columns_script, default_timeout=DEFAULT_TIMEOUT,
+        )
+        at.session_state['_test_long'] = True
+        at.run()
+        assert not at.exception
+        assert any(
+            "its 12 samples are the values of `Replicate`" in i.value
+            for i in at.sidebar.info
+        )
+        assert not [m for m in at.sidebar.multiselect
+                    if m.key == 'studio_sample_cols_select']
+        assert any(
+            "Suggested by the AI: Each lipid repeats once per replicate." in c.value
+            for c in at.sidebar.caption
+        )
+
+    def test_asked_once_per_file(self, monkeypatch):
+        calls = self._ai_answers(monkeypatch, (
+            '{"layout": "wide", "lipid_column": "feature", '
+            '"non_sample_columns": ["PrecursorMZ", "Peak Rank"]}'
+        ))
+        at = AppTest.from_function(
+            ai_columns_script, default_timeout=DEFAULT_TIMEOUT,
+        ).run()
+        at.sidebar.multiselect(key='studio_sample_cols_select') \
+            .set_value(['KO_1']).run()
+        at.run()
+        assert len(calls) == 1
+
+    def test_an_unusable_answer_leaves_the_rules_guess(self, monkeypatch):
+        self._ai_answers(monkeypatch, '{"layout": "wide", "lipid_column": "Lipid"}')
+        at = AppTest.from_function(
+            ai_columns_script, default_timeout=DEFAULT_TIMEOUT,
+        ).run()
+        ms = at.sidebar.multiselect(key='studio_sample_cols_select')
+        assert ms.value == ['Peak Rank', 'KO_1', 'KO_2']
+        assert not any("Suggested by the AI" in c.value for c in at.sidebar.caption)

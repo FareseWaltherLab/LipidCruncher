@@ -10,6 +10,7 @@ import streamlit as st
 
 from app.adapters.streamlit_adapter import StreamlitAdapter
 from app.services.sample_inference import SampleInferenceService
+from app.ui.ai_chat._safe_markdown import safe_markdown
 from app.ui.ai_studio.data_source import (
     handle_file_upload_sidebar,
     is_blocked_standard_format,
@@ -134,7 +135,7 @@ def _guess_sample_columns_sidebar(numeric: list) -> list:
     return labels.get(choice, [])
 
 
-def _display_sample_columns_sidebar(df: pd.DataFrame) -> Optional[tuple]:
+def _display_sample_columns_sidebar(df: pd.DataFrame, roles=None) -> Optional[tuple]:
     """Render the 'Sample Columns' sidebar block: lists the auto-detected
     sample columns and lets the user override the selection.
 
@@ -143,8 +144,9 @@ def _display_sample_columns_sidebar(df: pd.DataFrame) -> Optional[tuple]:
     prefix used when applying the experiment (so 'concentration[*]' inputs
     stay 'concentration[s1..sN]'). When neither prefix is detected, the
     output prefix defaults to 'intensity' and the user picks the sample
-    columns, starting from a guess (see _guess_sample_columns_sidebar).
-    Only columns holding numbers are offered.
+    columns, starting from the AI's reading of the file (``roles``, a wide
+    ColumnRoles) or, without one, from the rules' guess (see
+    _guess_sample_columns_sidebar). Only columns holding numbers are offered.
 
     Returns:
         (output_prefix, sample_columns) where sample_columns is a list of
@@ -159,7 +161,14 @@ def _display_sample_columns_sidebar(df: pd.DataFrame) -> Optional[tuple]:
     numeric = SampleInferenceService.numeric_columns(df)
 
     if not auto_cols:
-        guess = _guess_sample_columns_sidebar(numeric)
+        if roles is not None:
+            st.sidebar.caption(
+                f"Suggested by the AI: {safe_markdown(roles.reason)} "
+                f"Check them before you go on."
+            )
+            guess = [c for c in roles.sample_columns if c in numeric]
+        else:
+            guess = _guess_sample_columns_sidebar(numeric)
         selected = _pick_sample_columns(numeric, guess)
         if not selected:
             return None
@@ -306,21 +315,34 @@ def display_studio_sidebar() -> None:
         render_standard_format_advisory_sidebar()
         return
 
+    # Without intensity[*] / concentration[*] columns, the AI reads which
+    # columns are which; the rules stand in when it cannot.
+    roles = None
+    if not AIStudioWorkflow.detected_sample_columns(studio_df)[1]:
+        with st.sidebar, st.spinner("The AI is reading your columns..."):
+            roles = StreamlitAdapter.studio_column_roles(studio_df)
+    if roles is not None:
+        long_column = roles.sample_column if roles.layout == 'long' else None
+    else:
+        layout = SampleInferenceService.long_layout(studio_df)
+        long_column = layout.sample_column if layout is not None else None
+
     # One row per lipid and sample: there are no sample columns to pick
     # until Transform to Generic has made them.
-    layout = SampleInferenceService.long_layout(studio_df)
-    if layout is not None:
+    if long_column is not None:
         st.sidebar.subheader("Sample Columns")
         st.sidebar.info(
             f"This file has one row per lipid and sample: its "
-            f"{len(layout.samples)} samples are the values of "
-            f"`{layout.sample_column}`, not columns. Convert it in "
+            f"{studio_df[long_column].nunique()} samples are the values of "
+            f"`{long_column}`, not columns. Convert it in "
             f"**Transform to Generic**, which needs none of these steps, "
             f"then upload the converted file here or on the main pipeline."
         )
+        if roles is not None:
+            st.sidebar.caption(f"Suggested by the AI: {safe_markdown(roles.reason)}")
         return
 
-    sample_cols_result = _display_sample_columns_sidebar(studio_df)
+    sample_cols_result = _display_sample_columns_sidebar(studio_df, roles)
     if sample_cols_result is None:
         return
     output_prefix, sample_columns = sample_cols_result

@@ -102,6 +102,8 @@ AI_STUDIO_KEYS = dict(
     # chat_studio_df).
     plain=frozenset({
         'studio_conditions', 'studio_applied_snapshot',
+        # (file id, the AI's ColumnRoles or None), asked once per upload.
+        'studio_ai_columns',
         'chat_studio_file_id', 'chat_studio_upload_kept',
         'chat_studio_normalization',
         'chat_studio_bqc_label',

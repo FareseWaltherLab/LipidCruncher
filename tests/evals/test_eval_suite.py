@@ -27,6 +27,7 @@ import pytest
 
 from app.models.experiment import ExperimentConfig
 from app.workflows.ai_chat import AIChatWorkflow
+from app.workflows.ai_studio import AIStudioWorkflow
 
 from tests.ai_turns import finish
 from tests.conftest import make_skyline_long
@@ -207,3 +208,38 @@ def test_eval_case(case):
             + f"\n\nCode:\n{outcome['code'][:1500]}"
             + f"\n\nAnswer:\n{outcome['answer'][:800]}\n"
         )
+
+
+# ---- The sidebar's column reading (AIStudioWorkflow.detect_column_roles) ---
+
+def test_the_ai_reads_a_long_upload():
+    """Wei's Skyline export (2026-12-03): one row per lipid and replicate."""
+    roles = AIStudioWorkflow.detect_column_roles(make_skyline_long())
+    assert roles is not None, "no usable answer"
+    assert (roles.layout, roles.lipid_column, roles.sample_column,
+            roles.value_column) == ("long", "Molecule", "Replicate", "Area")
+
+
+def test_the_ai_reads_a_wide_upload_with_metadata():
+    """Numeric metadata (retention time, m/z, quality score) is not a sample."""
+    df = pd.read_csv(os.path.join(FIXTURES, "ai_studio_test_dataset.csv"))
+    roles = AIStudioWorkflow.detect_column_roles(df)
+    assert roles is not None, "no usable answer"
+    assert (roles.layout, roles.lipid_column) == ("wide", "feature")
+    assert list(roles.sample_columns) == list(df.columns[6:])
+
+
+def test_the_ai_picks_one_measurement_per_sample():
+    """Area[...] and Height[...] for each sample: the samples are the areas."""
+    df = pd.DataFrame({
+        "Lipid": ["PC 34:1", "PE 36:2", "TG 52:2", "SM 42:1"],
+        "RT": [10.1, 12.3, 20.5, 15.2],
+        **{f"Area[{s}]": [1e6, 2e6, 3e6, 4e6] for s in ("WT1", "WT2", "KO1", "KO2")},
+        **{f"Height[{s}]": [1e5, 2e5, 3e5, 4e5] for s in ("WT1", "WT2", "KO1", "KO2")},
+    })
+    roles = AIStudioWorkflow.detect_column_roles(df)
+    assert roles is not None, "no usable answer"
+    assert roles.layout == "wide"
+    assert list(roles.sample_columns) == [
+        "Area[WT1]", "Area[WT2]", "Area[KO1]", "Area[KO2]",
+    ]

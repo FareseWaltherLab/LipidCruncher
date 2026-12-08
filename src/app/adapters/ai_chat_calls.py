@@ -194,6 +194,26 @@ class AIChatCalls:
         )
 
     @classmethod
+    def studio_column_roles(cls, df: pd.DataFrame):
+        """The AI's reading of the uploaded file's columns (ColumnRoles),
+        or None to fall back to the sidebar's rules.
+
+        Asked once per file (kept under its file id, a failure too, so no
+        rerun asks again) and counted as one AI message; when a usage
+        limit refuses it, the rules answer instead.
+        """
+        from ..workflows.ai_studio import AIStudioWorkflow
+        file_id = st.session_state.get('chat_studio_file_id')
+        cached = st.session_state.get('studio_ai_columns')
+        if cached is not None and cached[0] == file_id:
+            return cached[1]
+        roles = None
+        if cls.start_ai_turn(runs_code=False) is None:
+            roles = AIStudioWorkflow.detect_column_roles(df)
+        st.session_state.studio_ai_columns = (file_id, roles)
+        return roles
+
+    @classmethod
     def record_ai_execution(cls) -> None:
         """Count one execution of AI-generated code for this session."""
         from ..services.ai_chat.usage_limits import UsageLimitService

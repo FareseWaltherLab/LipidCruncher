@@ -12,6 +12,8 @@ from typing import Optional, Tuple
 import pandas as pd
 
 from ..models.experiment import ExperimentConfig
+from ..services.ai_chat.column_detector import ColumnDetectorService, ColumnRoles
+from ..services.ai_chat.exceptions import AIClientError
 from ..services.format_detection import DataFormat, FormatDetectionService
 
 
@@ -152,6 +154,16 @@ class AIStudioWorkflow:
         if any(c.startswith('concentration[') and c.endswith(']') for c in df.columns):
             return 'concentration'
         return None
+
+    @staticmethod
+    def detect_column_roles(df: pd.DataFrame) -> Optional[ColumnRoles]:
+        """The AI's reading of the upload's columns, or None when there is
+        no usable one (no API key, a failed call, an answer that does not
+        fit the file): the sidebar then guesses by its rules."""
+        try:
+            return ColumnDetectorService.detect(df)
+        except (AIClientError, ValueError):
+            return None
 
     @staticmethod
     def detected_sample_columns(df: pd.DataFrame) -> Tuple[Optional[str], list]:
