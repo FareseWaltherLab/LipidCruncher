@@ -87,9 +87,14 @@ def build_values_context(normalization: Optional[str], raw_import: bool = False)
     ``concentration[...]`` columns, and its values are not molar.
     """
     if normalization is None:
-        units = ("Values are from a file uploaded to the AI Studio; "
-                 "LipidCruncher did not normalize them, so their units are "
-                 "unknown.")
+        # Not "LipidCruncher did not normalize them": the AI read that as
+        # raw and titled figures "(raw, not normalized)" for uploads of the
+        # pipeline's own normalized export (2026-12 logs).
+        units = ("Values are from a file uploaded to the AI Studio. Their "
+                 "units are unknown, and so is how they were processed: "
+                 "they may already be normalized (an export from "
+                 "LipidCruncher or another tool often is), so never call "
+                 "them raw or not normalized.")
     else:
         units = (f"{NORMALIZED_VALUE_UNITS[normalization]} (main pipeline "
                  f"normalization: {normalization})")
@@ -117,6 +122,13 @@ with what the app shows the user for the same data. Do not do that.
 
 - `lc.conditions()` → list of condition names in the experiment.
 - `lc.samples_for(condition)` → sample names for one condition.
+- `lc.regroup({new_condition: [conditions], ...})` → an `lc` over the same data with the \
+conditions grouped anew, in that order; conditions in no group are left out, and one \
+condition alone may be renamed. When the user pools conditions or leaves some out ("treat \
+KO-A and KO-B as one knockout", "ignore the QC and blank samples"), call \
+`pooled = lc.regroup({'KO': ['KO-A', 'KO-B'], 'WT': ['WT']})` and use `pooled` as you would \
+`lc` (`pooled.compare_species('WT', 'KO')`, `pooled.volcano(...)`). Different groups from \
+the sidebar's are never a reason to write your own test.
 - `lc.condition_colors()` → `{condition: color}` in the color scheme the user chose in the \
 sidebar, the colors the app's figures give each condition. When your own figure colors by \
 condition, take the colors from here so it matches the rest of their figures.

@@ -131,6 +131,20 @@ class SampleInferenceService:
         return guesses
 
     @staticmethod
+    def lipid_column(df: pd.DataFrame):
+        """The column of lipid names, by ``long_layout``'s rule: the text
+        column whose distinct values most often hold a chain ('34:1'; the
+        first text column if none do). None if no column holds text."""
+        distinct = {
+            c: pd.Series(df[c].dropna().unique()).astype(str)
+            for c in df.columns if df[c].dtype == object
+        }
+        text = [c for c, v in distinct.items() if v.str.contains('[A-Za-z]').any()]
+        if not text:
+            return None
+        return max(text, key=lambda c: distinct[c].str.contains(_CHAIN).mean())
+
+    @staticmethod
     def long_layout(df: pd.DataFrame) -> Optional[LongLayout]:
         """Whether the file has one row per lipid and sample, and how.
 

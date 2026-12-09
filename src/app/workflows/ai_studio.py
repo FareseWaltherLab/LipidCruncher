@@ -12,6 +12,7 @@ from typing import Optional, Tuple
 import pandas as pd
 
 from ..models.experiment import ExperimentConfig
+from ..services import lipid_names
 from ..services.ai_chat.column_detector import ColumnDetectorService, ColumnRoles
 from ..services.ai_chat.exceptions import AIClientError
 from ..services.format_detection import DataFormat, FormatDetectionService
@@ -185,6 +186,7 @@ class AIStudioWorkflow:
         samples_per_condition: list,
         sample_to_col: dict,
         output_prefix: str,
+        lipid_column=None,
     ) -> tuple:
         """Build an ExperimentConfig and a reordered DataFrame.
 
@@ -207,6 +209,11 @@ class AIStudioWorkflow:
             sample_to_col: maps each sample name to its original column in df.
             output_prefix: 'intensity' or 'concentration' — the prefix used for
                 renamed sample columns.
+            lipid_column: The column of lipid names. It is renamed
+                LipidMolec (unless the file has one), and a missing ClassKey
+                is read from the names as the Generic reader does: `lc`
+                addresses both by these names (2026-11-22 feedback: an
+                upload's 'Molecule' column failed with KeyError).
 
         Returns:
             (reordered_df, experiment).
@@ -228,7 +235,18 @@ class AIStudioWorkflow:
             if c not in sample_col_set
             and not (c.startswith(f'{output_prefix}[') and c.endswith(']'))
         ]
+        if (lipid_column is not None and lipid_column != 'LipidMolec'
+                and 'LipidMolec' not in df.columns):
+            rename_map[lipid_column] = 'LipidMolec'
         reordered = df[non_sample + sample_cols_in_order].rename(columns=rename_map)
+        if (lipid_column is not None and 'LipidMolec' in reordered.columns
+                and 'ClassKey' not in reordered.columns):
+            reordered.insert(
+                reordered.columns.get_loc('LipidMolec') + 1, 'ClassKey',
+                reordered['LipidMolec'].map(
+                    lambda name: lipid_names.infer_class_key(
+                        lipid_names.standardize_lipid_name(name))),
+            )
 
         experiment = ExperimentConfig(
             conditions_list=conditions_list,

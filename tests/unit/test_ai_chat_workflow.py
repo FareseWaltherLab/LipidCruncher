@@ -697,4 +697,8 @@ class TestTheModelIsToldWhatTheValuesAre:
         ))
         question = mock_loop.call_args.kwargs["messages"][-1]["content"]
         assert "units are unknown" in question
+        # 2026-12 logs: told "LipidCruncher did not normalize them", the AI
+        # titled an upload's figures "(raw, not normalized)".
+        assert "did not normalize" not in question
+        assert "never call them raw" in question
 

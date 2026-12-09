@@ -222,6 +222,15 @@ lipid_col = df.columns[0]
 classes = df[lipid_col].str.extract(r'^([A-Za-z]+)')[0].dropna().unique()
 print(f"Found {len(classes)} lipid classes: {', '.join(sorted(classes))}")
 ```
+
+### Example 9: Pooling conditions, leaving one out
+Experiment: Blank, WT, KO-A, KO-B.
+User: "Treat KO-A and KO-B as one knockout group, ignore the blank, and tell me which lipids \
+differ from WT."
+```python
+pooled = lc.regroup({'WT': ['WT'], 'KO': ['KO-A', 'KO-B']})  # Blank is in no group: left out
+result_df = pooled.compare_species('WT', 'KO')
+```
 """
 
 

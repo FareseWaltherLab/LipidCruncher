@@ -154,6 +154,48 @@ class TestApplyUserExperiment:
         }
 
 
+class TestTheLipidColumn:
+    """2026-11-22 feedback: an upload whose lipid column was not named
+    LipidMolec failed in `lc` with KeyError: 'LipidMolec'."""
+    DF = pd.DataFrame({
+        'Molecule': ['PC(16:0_18:1)', 'PE 18:0_20:4', 'TG 16:0_18:1_18:2'],
+        'WT_1': [10.0, 20.0, 30.0], 'WT_2': [11.0, 19.0, 33.0], 'WT_3': [9.0, 21.0, 28.0],
+        'KO_1': [20.0, 21.0, 60.0], 'KO_2': [22.0, 18.0, 66.0], 'KO_3': [19.0, 20.0, 57.0],
+    })
+    WT, KO = ['WT_1', 'WT_2', 'WT_3'], ['KO_1', 'KO_2', 'KO_3']
+
+    def _apply(self, df, lipid_column):
+        return W.apply_user_experiment(
+            df, ['WT', 'KO'], [self.WT, self.KO],
+            {c: c for c in self.WT + self.KO}, 'intensity', lipid_column,
+        )
+
+    def test_it_becomes_lipidmolec_with_classes_from_the_names(self):
+        out, _ = self._apply(self.DF, 'Molecule')
+        assert list(out.columns[:2]) == ['LipidMolec', 'ClassKey']
+        assert out['LipidMolec'].tolist() == self.DF['Molecule'].tolist()
+        assert out['ClassKey'].tolist() == ['PC', 'PE', 'TG']
+
+    def test_lc_compares_and_plots_the_upload(self):
+        from app.workflows.pipeline_api import PipelineAPI
+        out, exp = self._apply(self.DF, 'Molecule')
+        lc = PipelineAPI(out, exp)
+        table = lc.compare_species('WT', 'KO')
+        assert set(table['LipidMolec']) == set(self.DF['Molecule'])
+        assert lc.volcano('WT', 'KO').figure is not None
+
+    def test_a_class_column_of_its_own_is_kept(self):
+        df = self.DF.assign(ClassKey=['A', 'B', 'C'])
+        out, _ = self._apply(df, 'Molecule')
+        assert out['ClassKey'].tolist() == ['A', 'B', 'C']
+
+    def test_an_existing_lipidmolec_is_left_alone(self):
+        df = self.DF.assign(LipidMolec=['x', 'y', 'z'])
+        out, _ = self._apply(df, 'Molecule')
+        assert out['LipidMolec'].tolist() == ['x', 'y', 'z']
+        assert 'Molecule' in out.columns
+
+
 class TestApplySnapshot:
     def test_equal_inputs_give_equal_snapshots(self):
         args = ('f', 'intensity', ['a', 'b'], ['WT'], [['a', 'b']], None)

@@ -672,7 +672,7 @@ class TestPlotsReachTheSandbox:
                    "lc.chain_length", "lc.pathway", "lc.saturation",
                    "lc.pie_charts", "lc.combine_pies",
                    "lc.fatty_acid_composition", "lc.lipid_distribution",
-                   "lc.condition_colors"):
+                   "lc.condition_colors", "lc.regroup"):
             assert fn in prompt, f"{fn} missing from prompt catalog"
 
 
@@ -1069,3 +1069,89 @@ class TestThreeGroupsAndDunnett:
     def test_dunnett_without_a_control_says_what_to_pass(self, lc3):
         with pytest.raises(ValueError, match="control=<condition name>"):
             lc3.bar_chart(posthoc="dunnett")
+
+
+class TestRegroup:
+    """2026-12 logs: users pool conditions ('treat KO-A and KO-B as one
+    knockout', 'ignore the blanks'), and `lc` took only the experiment's
+    conditions, so the AI wrote its own t-tests in about 37 turns."""
+
+    @pytest.fixture
+    def split(self, df):
+        # The canonical data with KO split in two: s4-s5 KO-A, s6 KO-B, and a
+        # blank condition in front to leave out.
+        blank = df["concentration[s1]"] * 0.01
+        shifted = df.rename(columns={
+            f"concentration[s{i}]": f"concentration[s{i + 1}]" for i in range(1, 7)
+        })
+        shifted.insert(shifted.columns.get_loc("concentration[s2]"),
+                       "concentration[s1]", blank)
+        experiment = ExperimentConfig(
+            conditions_list=["Blank", "WT", "KO-A", "KO-B"],
+            number_of_samples_list=[1, 3, 2, 1],
+        )
+        return PipelineAPI(shifted, experiment, bqc_label="Blank")
+
+    def test_pooled_conditions_give_the_pipeline_numbers(self, split, lc):
+        pooled = split.regroup({"WT": ["WT"], "KO": ["KO-A", "KO-B"]})
+        assert pooled.conditions() == ["WT", "KO"]
+        pd.testing.assert_frame_equal(
+            pooled.compare_species("WT", "KO"), lc.compare_species("WT", "KO"),
+        )
+        pd.testing.assert_frame_equal(
+            pooled.compare_classes(), lc.compare_classes(),
+        )
+
+    def test_the_order_of_the_groups_is_the_new_order(self, lc):
+        swapped = lc.regroup({"KO": ["KO"], "WT": ["WT"]})
+        assert swapped.conditions() == ["KO", "WT"]
+        pd.testing.assert_frame_equal(
+            swapped.compare_species("WT", "KO"), lc.compare_species("WT", "KO"),
+        )
+
+    def test_the_user_is_told_what_was_pooled_and_left_out(self, split):
+        pooled = split.regroup({"WT": ["WT"], "KO": ["KO-A", "KO-B"]})
+        pooled.compare_species("WT", "KO")
+        assert split.methods_used[0] == (
+            "Conditions regrouped on request: WT = WT; KO = KO-A + KO-B; "
+            "left out: Blank."
+        )
+        assert pooled.methods_used is split.methods_used
+        assert any("Welch" in m for m in split.methods_used[1:])
+
+    def test_the_bqc_stays_the_bqc_only_on_its_own(self, split):
+        kept = split.regroup({"QC": ["Blank"], "WT": ["WT"], "KO": ["KO-A"]})
+        assert kept._bqc_label == "QC"
+        merged = split.regroup({"All": ["Blank", "WT"], "KO": ["KO-A"]})
+        assert merged._bqc_label is None
+
+    @pytest.mark.parametrize("groups, message", [
+        ({"KO": ["nope"]}, "Unknown condition"),
+        ({"A": ["WT"], "B": ["WT", "KO"]}, "only one group"),
+        ({"A": []}, "at least one condition"),
+        ({}, "at least one condition"),
+    ])
+    def test_bad_groups_explain_themselves(self, lc, groups, message):
+        with pytest.raises(ValueError, match=message):
+            lc.regroup(groups)
+
+    def test_intensity_columns_regroup_too(self, df, experiment):
+        intensity = df.rename(columns=lambda c: c.replace("concentration[", "intensity["))
+        lc = PipelineAPI(intensity, experiment)
+        pooled = lc.regroup({"KO": ["KO"], "WT": ["WT"]})
+        assert pooled.samples_for("KO") == ["s1", "s2", "s3"]
+        pd.testing.assert_frame_equal(
+            pooled.compare_species("WT", "KO"), lc.compare_species("WT", "KO"),
+        )
+
+    def test_regroup_runs_in_the_sandbox_and_reports_it(self, split):
+        from app.services.ai_chat.sandbox import SandboxService
+        res = SandboxService.execute(
+            "pooled = lc.regroup({'WT': ['WT'], 'KO': ['KO-A', 'KO-B']})\n"
+            "result_df = pooled.compare_species('WT', 'KO')",
+            split._df, lc=split,
+        )
+        assert res.success, res.error_message
+        assert set(res.result_df.loc[res.result_df["significant"],
+                                     "LipidMolec"]) == PLANTED
+        assert any("regrouped" in m for m in res.methods)

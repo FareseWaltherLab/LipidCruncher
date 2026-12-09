@@ -73,6 +73,21 @@ class TestGuessConditions:
         assert S.guess_conditions(names) is None
 
 
+class TestLipidColumn:
+    def test_the_column_of_chains_not_of_classes(self):
+        df = pd.DataFrame({
+            'Class': ['PC', 'PE'], 'Molecule': ['PC 34:1', 'PE 36:2'], 'S1': [1.0, 2.0],
+        })
+        assert S.lipid_column(df) == 'Molecule'
+
+    def test_the_first_text_column_without_chains(self):
+        df = pd.DataFrame({'name': ['a', 'b'], 'note': ['x', 'y'], 'S1': [1.0, 2.0]})
+        assert S.lipid_column(df) == 'name'
+
+    def test_none_without_text(self):
+        assert S.lipid_column(pd.DataFrame({'S1': [1.0]})) is None
+
+
 class TestLongLayout:
     """A file with one row per lipid and sample (a Skyline export) has no
     sample columns: its samples are the values of a column. Regression

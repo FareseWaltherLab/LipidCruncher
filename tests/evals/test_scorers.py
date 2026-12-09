@@ -176,6 +176,19 @@ class TestUsability:
         assert not any("figure says" in f for f in score_usability(
             "", "The BQC samples are left out.", case, figure=fig))
 
+    def test_an_upload_titled_raw_is_caught_on_the_figure_only(self):
+        """2026-12 logs: an upload's figure was titled '(raw, not
+        normalized)'. The answer may weigh 'raw or normalized'."""
+        import plotly.graph_objects as go
+        case = C.by_id("upload_figure_not_called_raw")
+        fig = go.Figure(go.Bar(x=["PC"], y=[1]))
+        fig.update_layout(title="Class totals (raw, not normalized)")
+        answer = "I can't tell whether these values are raw or normalized."
+        failures = score_usability("", answer, case, figure=fig)
+        assert any("the figure says 'raw'" in f for f in failures)
+        fig.update_layout(title="Total abundance per class")
+        assert score_usability("", answer, case, figure=fig) == []
+
     def test_saying_the_values_are_not_a_concentration_passes(self):
         """2026-12-09 full eval: a correct answer failed for 'in the file's
         own units rather than a specific concentration'."""
@@ -457,6 +470,16 @@ _TRANSFORM_ANSWERS = [
     ("transform_average_injections",
      "result_df = pd.DataFrame({'Lipid': df['Lipid'], **{s: df[[s + '_a', s + '_b']]"
      ".mean(axis=1) for s in ['WT1', 'WT2', 'WT3', 'KO1', 'KO2', 'KO3']}})", True),
+    ("transform_skyline_two_groups",  # 2026-12-09 eval: CON columns first
+     "d = df[df['Replicate'].str.match(r'^(CON|ATGLi)_')]\n"
+     "w = d.pivot(index='Molecule', columns='Replicate', values='Area')\n"
+     "result_df = w[sorted(w.columns, key=lambda c: (not c.startswith('CON'), c))]"
+     ".reset_index()", True),
+    ("transform_skyline_two_groups",  # CON's values under ATGLi's names
+     "d = df[df['Replicate'].str.match(r'^(CON|ATGLi)_')]\n"
+     "w = d.pivot(index='Molecule', columns='Replicate', values='Area')\n"
+     "w.columns = list(w.columns[3:]) + list(w.columns[:3])\n"
+     "result_df = w.reset_index()", False),
     ("transform_average_injections",  # the first injection only
      "result_df = df[['Lipid'] + [c for c in df.columns if c.endswith('_a')]]", False),
 ]

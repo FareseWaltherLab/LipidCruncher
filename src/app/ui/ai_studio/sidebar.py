@@ -406,6 +406,8 @@ def display_studio_sidebar() -> None:
         reordered_df, experiment = AIStudioWorkflow.apply_user_experiment(
             studio_df.drop(columns=[sample_to_col[s] for s in excluded]),
             kept_conditions, kept_samples, sample_to_col, output_prefix,
+            roles.lipid_column if roles is not None
+            else SampleInferenceService.lipid_column(studio_df),
         )
     except (ValueError, TypeError, KeyError) as e:
         st.sidebar.error(str(e))

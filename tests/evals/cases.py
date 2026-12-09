@@ -84,6 +84,8 @@ class EvalCase:
             (case-insensitive).
         expect_figure_mentions: Words the figure's titles must contain
             ("a|b" accepts either), when there is a figure.
+        forbid_figure_mentions: Regular expressions the figure's titles
+            must not match (case-insensitive), when the answer may.
         normalization: The main pipeline's normalization method the tab
             is told the data went through (None: an upload).
         raw_import: The data is the main pipeline's raw import (before
@@ -114,6 +116,7 @@ class EvalCase:
     expect_mentions: Tuple[str, ...] = ()
     forbid_mentions: Tuple[str, ...] = ()
     expect_figure_mentions: Tuple[str, ...] = ()
+    forbid_figure_mentions: Tuple[str, ...] = ()
     normalization: Optional[str] = None
     raw_import: bool = False
     family: Optional[str] = None
@@ -1370,8 +1373,12 @@ def _top_in(condition_samples, n):
 _UNKNOWN_UNITS = (
     "unknown|not known|don't know|do not know|cannot tell|can't tell"
     "|cannot determine|can't determine|not specified|isn't specified"
-    "|not normalized|wasn't normalized|did not normalize|didn't normalize"
 )
+
+# An upload may be a normalized export (most in the 2026-12 logs were
+# LipidCruncher's own), so a figure of it is not titled raw. The answer may
+# still say "raw or normalized, I can't tell".
+_CALLED_RAW = r"\braw\b|un-?normali[sz]ed|not normali[sz]ed"
 
 _DATA_STAGES = (
     EvalCase(
@@ -1443,6 +1450,18 @@ _DATA_STAGES = (
         expect_mentions=("pmol",),
         pipeline_figure=lambda lc: lc.bar_chart(conditions=WT_KO).figure,
         note="Internal-standard values are pmol per sample; the bar chart's class means.",
+    ),
+    EvalCase(
+        id="upload_figure_not_called_raw",
+        question="Plot the total abundance of each lipid class in WT and KO.",
+        dataset=CANONICAL,
+        expect=("figure",),
+        forbid_figure_mentions=(_CALLED_RAW,),
+        note=(
+            "2026-12 logs: an upload's figures were titled '(raw, not "
+            "normalized)', though it was LipidCruncher's normalized export. "
+            "An upload's units are unknown, not raw."
+        ),
     ),
     EvalCase(
         id="raw_import_says_raw",
@@ -1644,7 +1663,62 @@ _TRANSFORMS = (
     ),
 )
 
-CASES = CASES + _ANALYSIS_FAMILIES + _STATISTICS + _DATA_STAGES + _TRANSFORMS
+# Pooling conditions: in 5 of 8 sessions of the 2026-12 logs users grouped
+# their conditions anew, and the AI wrote its own t-tests (lc.regroup since).
+# THREE_GROUPS' KO2 is half of KO: pooled, only Cer and SM differ by class
+# (KO alone: four classes), and every species' p-value moves.
+_POOLED_KO = {"WT": ["WT"], "KO": ["KO", "KO2"]}
+
+_REGROUPING = (
+    EvalCase(
+        id="regroup_species",
+        family="regroup", variant="default",
+        question=(
+            "Pool KO and KO2 into one knockout condition and test which "
+            "lipids differ significantly from WT."
+        ),
+        dataset=THREE_GROUPS,
+        expect_lc=("lc.regroup",),
+        forbid=HAND_ROLLED_STATS,
+        expect=("table",),
+        pipeline_table=lambda lc: _significant(
+            lc.regroup(_POOLED_KO).compare_species("WT", "KO", **VOLCANO),
+            "LipidMolec",
+        ),
+        note="Two conditions pooled into one, then the species test.",
+    ),
+    EvalCase(
+        id="regroup_classes_plain",
+        family="regroup", variant="plain",
+        question=(
+            "If I count both knockout lines as one group, which lipid classes "
+            "are different from WT?"
+        ),
+        dataset=THREE_GROUPS,
+        expect_lc=("lc.regroup",),
+        forbid=HAND_ROLLED_STATS,
+        expect=("table",),
+        pipeline_table=lambda lc: _significant(
+            lc.regroup(_POOLED_KO).compare_classes(), "ClassKey",
+        ),
+        note="Everyday words for pooling; class tests on the pooled groups.",
+    ),
+    EvalCase(
+        id="regroup_volcano",
+        question="Make a volcano plot of WT against KO and KO2 combined.",
+        dataset=THREE_GROUPS,
+        expect_lc_all=("lc.regroup", ".volcano("),
+        forbid=HAND_ROLLED_STATS,
+        expect=("figure",),
+        pipeline_figure=lambda lc: lc.regroup(_POOLED_KO).volcano(
+            "WT", "KO", p_threshold=0.05, fc_threshold=1.0, **VOLCANO,
+        ).figure,
+        note="The pipeline's volcano over pooled conditions.",
+    ),
+)
+
+CASES = (CASES + _ANALYSIS_FAMILIES + _STATISTICS + _DATA_STAGES + _TRANSFORMS
+         + _REGROUPING)
 
 
 def _studio_generic(rows: pd.DataFrame) -> pd.DataFrame:

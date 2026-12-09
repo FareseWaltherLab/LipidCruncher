@@ -142,6 +142,10 @@ def score_usability(
         for words in case.expect_figure_mentions:
             if not any(w.lower() in labels.lower() for w in words.split("|")):
                 failures.append(f"the figure's titles do not mention {words!r}")
+    for pattern in case.forbid_figure_mentions:
+        hit = re.search(pattern, labels, re.IGNORECASE)
+        if hit:
+            failures.append(f"the figure says {hit.group(0)!r}, which it should not")
     for pattern in case.forbid_mentions:
         hit = re.search(pattern, answer, re.IGNORECASE)
         if hit:
@@ -420,7 +424,8 @@ def _score_table(expected: pd.Series, result_df: Any) -> List[str]:
 
 def score_transform(case, df: pd.DataFrame, transformation: Any) -> List[str]:
     """Check a transform kept exactly the expected lipids, with values
-    unchanged and each on its own lipid (compared by position, so renamed
+    unchanged and each on its own lipid (compared by name when the upload's
+    sample names are kept, in any order, else by position, so renamed
     sample columns are fine), and that the main app reads the result as it
     reads the expected table. A blank counts as 0, as the main app reads it.
     A ``ClassKey`` column in the expected table is the classes the main app
@@ -454,6 +459,13 @@ def score_transform(case, df: pd.DataFrame, transformation: Any) -> List[str]:
             f"{len(samples)} sample columns, expected {len(expected_samples)} "
             f"({samples[:5]})"
         ]
+    if set(map(str, samples)) == set(map(str, expected_samples)):
+        # The upload's own names: any order is right (2026-12-09 eval: CON
+        # before ATGLi failed as "90 values differ"), so compare by name.
+        by_name = {str(c): c for c in expected_samples}
+        expected_samples = [by_name[str(c)] for c in samples]
+        expected = expected[[expected.columns[0], *expected_samples,
+                             *(["ClassKey"] if "ClassKey" in expected else [])]]
     got = _as_numbers(result[samples].set_index(names.values).loc[want.values])
     differ = ~np.isclose(
         got, _as_numbers(expected[expected_samples]), rtol=1e-9,

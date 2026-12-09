@@ -146,6 +146,62 @@ class PipelineAPI:
         """
         return PipelineAPI(df, self._experiment, self._bqc_label, self._palette)
 
+    def regroup(self, groups: Dict[str, List[str]]) -> "PipelineAPI":
+        """Return ``lc`` over the same data with the conditions grouped anew.
+
+        ``groups`` maps each new condition to the experiment's conditions it
+        pools, in order: ``{'KO': ['KO-A', 'KO-B'], 'WT': ['WT']}``.
+        Conditions in no group are left out (QC or blank samples), and one
+        condition alone may be renamed. Every method of the returned ``lc``
+        then runs as the main app would on that experiment. Users pool
+        conditions often (2026-12 logs), and without this the AI wrote its
+        own tests.
+        """
+        self._require_experiment()
+        names = list(self._experiment.conditions_list)
+        members = [c for pooled in groups.values() for c in pooled]
+        unknown = [c for c in members if c not in names]
+        if unknown:
+            raise ValueError(
+                f"Unknown condition(s) {unknown}. Available conditions: {names}"
+            )
+        if len(set(members)) != len(members):
+            raise ValueError("A condition can be in only one group.")
+        if not groups or not all(groups.values()):
+            raise ValueError("Every group needs at least one condition.")
+
+        prefix = ('concentration' if _sample_columns(self._df, 'concentration')
+                  else 'intensity')
+        samples = [self._experiment.samples_for(c) for c in members]
+        old = [f'{prefix}[{s}]' for group in samples for s in group]
+        pooled = self._df[old].set_axis(
+            [f'{prefix}[s{i}]' for i in range(1, len(old) + 1)], axis=1,
+        )
+        df = pd.concat(
+            [self._df.drop(columns=_sample_columns(self._df, prefix)), pooled],
+            axis=1,
+        )
+        experiment = ExperimentConfig(
+            conditions_list=list(groups),
+            number_of_samples_list=[
+                sum(len(self._experiment.samples_for(c)) for c in pooled_names)
+                for pooled_names in groups.values()
+            ],
+        )
+        bqc = next((new for new, pooled_names in groups.items()
+                    if list(pooled_names) == [self._bqc_label]), None)
+        regrouped = PipelineAPI(df, experiment, bqc, self._palette)
+        # One list, so the app reports what the regrouped lc ran too.
+        regrouped.methods_used = self.methods_used
+        described = "; ".join(f"{new} = {' + '.join(pooled_names)}"
+                              for new, pooled_names in groups.items())
+        left_out = [c for c in names if c not in members]
+        self._note(
+            f"Conditions regrouped on request: {described}"
+            + (f"; left out: {', '.join(left_out)}" if left_out else "") + "."
+        )
+        return regrouped
+
     # -- introspection ------------------------------------------------
 
     def conditions(self) -> List[str]:

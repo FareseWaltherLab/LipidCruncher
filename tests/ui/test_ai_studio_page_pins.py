@@ -327,13 +327,31 @@ class TestSubsetOfDetectedColumns:
         picker.set_value(['intensity[s2]', 'intensity[s4]']).run()
         at = _confirm(at)
         # Columns the user said are not samples do not keep sample names.
+        # ClassKey is read from the names, for lc.
         assert list(at.session_state['chat_studio_df'].columns) == [
-            'LipidMolec', 'intensity[s1]', 'intensity[s2]',
+            'LipidMolec', 'ClassKey', 'intensity[s1]', 'intensity[s2]',
         ]
         assert _groups(at) == {'Condition_1': [2, 4]}
         assert list(at.session_state['chat_studio_df_original'].columns) == [
             'LipidMolec', 'intensity[s1]', 'intensity[s2]', 'intensity[s3]', 'intensity[s4]',
         ]
+
+
+class TestAnUploadsLipidColumn:
+    """2026-11-22 feedback, "KeyError: 'LipidMolec'": the lipid column
+    kept its uploaded name, which `lc` cannot find."""
+
+    def test_it_reaches_the_tabs_as_lipidmolec_with_classes(self, studio):
+        csv = (
+            "Molecule,WT_1,WT_2,KO_1,KO_2\n"
+            "PC 34:1,1,2,3,4\n"
+            "TG 52:2,5,6,7,8\n"
+        ).encode()
+        at = _confirm(studio.upload('molecule.csv', csv))
+        df = at.session_state['chat_studio_df']
+        assert list(df.columns[:2]) == ['LipidMolec', 'ClassKey']
+        assert df['LipidMolec'].tolist() == ['PC 34:1', 'TG 52:2']
+        assert df['ClassKey'].tolist() == ['PC', 'TG']
 
 
 @pytest.fixture
