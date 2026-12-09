@@ -1020,8 +1020,8 @@ def ai_columns_script():
     Skyline export) or 'intensity' (intensity[*] columns). It is an upload,
     or a pipeline import when '_test_source' names one ('raw',
     'normalized'). '_test_reimport' clears the data first, so it is stored
-    again under the same file id. Tabs are stubbed out; only the sidebar
-    matters."""
+    again under the same file id. The tests stub out the tabs they do not
+    look at (TestAIReadsTheColumns._stub_tabs)."""
     import streamlit as st
     import pandas as pd
     from app.adapters.streamlit_adapter import StreamlitAdapter
@@ -1062,16 +1062,23 @@ def ai_columns_script():
             # The uploader widget is empty in a test: keep the stored file.
             StreamlitAdapter.set_studio_upload_kept(True)
 
-    import app.ui.ai_studio.tabs as tabs
     from app.ui.ai_studio_page import display_ai_studio_page
-    tabs.display_transform_chat = lambda df: None
-    tabs.display_data_questions_chat = lambda df: None
     display_ai_studio_page()
 
 
 class TestAIReadsTheColumns:
     """The AI suggests which columns are which on upload (2026-12-08); the
     sidebar's rules stand in when it gives no usable answer."""
+
+    @pytest.fixture(autouse=True)
+    def _stub_tabs(self, monkeypatch):
+        """No chat panels: undone after each test (monkeypatch), so later
+        tests in the process get the real ones. The Transform tab still
+        builds its conversation; only its rendering is skipped."""
+        import app.ui.ai_chat._data_transform_ui as transform_ui
+        import app.ui.ai_studio.tabs as tabs
+        monkeypatch.setattr(tabs, 'display_data_questions_chat', lambda df: None)
+        monkeypatch.setattr(transform_ui, 'render_transform_chat', lambda df: None)
 
     @staticmethod
     def _ai_answers(monkeypatch, answer: str) -> list:
@@ -1232,3 +1239,38 @@ class TestAIReadsTheColumns:
         # The rules' guess, as with no AI answer.
         ms = at.sidebar.multiselect(key='studio_sample_cols_select')
         assert ms.value == ['Peak Rank', 'KO_1', 'KO_2']
+
+    def test_the_transform_tab_opens_with_the_sidebar_reading(self, monkeypatch):
+        """One reading for the sidebar and the Transform tab (2026-12-08)."""
+        calls = self._ai_answers(monkeypatch, (
+            '{"layout": "wide", "lipid_column": "feature", '
+            '"non_sample_columns": ["PrecursorMZ", "Peak Rank"]}'
+        ))
+        at = AppTest.from_function(
+            ai_columns_script, default_timeout=DEFAULT_TIMEOUT,
+        ).run()
+        assert not at.exception
+        assert len(calls) == 1  # the tab reuses the sidebar's answer
+        diagnostic = at.session_state['chat_transform_diagnostic']
+        # The rules would also call 'Peak Rank' a sample.
+        assert diagnostic.intensity_columns == ['KO_1', 'KO_2']
+        assert "`Peak Rank`" in diagnostic.message.split("Metadata")[1]
+
+    def test_overruling_a_long_reading_rebuilds_the_opening(self, monkeypatch):
+        self._ai_answers(monkeypatch, (
+            '{"layout": "long", "lipid_column": "Molecule", '
+            '"sample_column": "Replicate", "value_column": "Area"}'
+        ))
+        at = AppTest.from_function(
+            ai_columns_script, default_timeout=DEFAULT_TIMEOUT,
+        )
+        at.session_state['_test_kind'] = 'long'
+        at.run()
+        assert at.session_state['chat_transform_diagnostic'].long_layout \
+            .sample_column == 'Replicate'
+        at.sidebar.radio(key='studio_long_layout_radio') \
+            .set_value("No, my samples are columns").run()
+        assert not at.exception
+        diagnostic = at.session_state['chat_transform_diagnostic']
+        assert diagnostic.long_layout is None
+        assert "one row per lipid and sample" not in diagnostic.message

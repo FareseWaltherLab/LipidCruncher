@@ -175,3 +175,52 @@ class TestLongFormat:
         ).schema_context
         assert "1 lipid–sample pairs have more than one row" in context
         assert "Never sum, average or silently keep one" in context
+
+
+class TestDiagnosticFollowsTheSidebar:
+    """The Transform tab's opening message uses the sidebar's reading of
+    the columns: the AI's when there is one (2026-12-08)."""
+
+    def test_a_wide_reading(self):
+        from app.services.ai_chat.column_detector import ColumnRoles
+        df = pd.DataFrame({
+            'feature': ['PC 34:1', 'PE 36:2'],
+            'PrecursorMZ': [760.6, 744.6],
+            'Peak Rank': [1, 2],
+            'KO_1': [1.0, 2.0],
+            'KO_2': [3.0, 4.0],
+        })
+        roles = ColumnRoles(layout='wide', lipid_column='feature',
+                            sample_columns=('KO_1', 'KO_2'))
+        result = AIChatWorkflow.diagnose_format(df, roles)
+        assert result.lipid_name_column == 'feature'
+        assert result.intensity_columns == ['KO_1', 'KO_2']
+        # The rules would call 'Peak Rank' a sample.
+        assert result.metadata_columns == ['PrecursorMZ', 'Peak Rank']
+        assert result.long_layout is None
+
+    def test_a_long_reading_with_no_single_intensity_column(self):
+        from app.services.ai_chat.column_detector import ColumnRoles
+        df = make_skyline_long().assign(**{'Total Area': 1.0})
+        roles = ColumnRoles(layout='long', lipid_column='Molecule',
+                            sample_column='Replicate')
+        result = AIChatWorkflow.diagnose_format(df, roles)
+        assert result.long_layout.sample_column == 'Replicate'
+        assert "one of `Area`, `Total Area` — tell me which" in result.message
+
+    def test_the_user_overruled_the_long_reading(self):
+        result = AIChatWorkflow.diagnose_format(
+            make_skyline_long(), long_overruled=True,
+        )
+        assert result.long_layout is None
+        assert "Sample intensity columns" in result.message
+
+    def test_the_session_is_told_the_reading(self):
+        from app.services.ai_chat.column_detector import ColumnRoles
+        roles = ColumnRoles(layout='long', lipid_column='Molecule',
+                            sample_column='Replicate', value_column='Area')
+        _, session = AIChatWorkflow.start_transform_chat(
+            make_skyline_long(), roles=roles,
+        )
+        assert "the values of `Replicate`" in session.schema_context
+        assert "**Intensity values**: `Area`" in session.schema_context

@@ -16,6 +16,7 @@ from ..services.format_detection import (
     DataFormat,
     looks_like_metadata_name,
 )
+from ..services.ai_chat.column_detector import ColumnRoles
 from ..services.sample_inference import LongLayout, SampleInferenceService
 from .ai_chat_shared import _repeated_lipids_note
 
@@ -93,6 +94,48 @@ _RAW_IMPORT_NOTE = (
 )
 
 
+def _unknown_format_result(
+    detected, lipid_col, intensity_cols: list, metadata_cols: list,
+) -> FormatDiagnosticResult:
+    """The diagnostic for a file in no supported format: which columns hold
+    the lipid names, the samples and metadata to drop."""
+    parts = ["Your data doesn't match any supported format. "
+             "Here's what I found:\n"]
+    if lipid_col:
+        parts.append(f"- **Lipid names column**: `{lipid_col}`")
+    else:
+        parts.append("- **Lipid names column**: could not determine "
+                     "— please tell me which column has lipid names")
+    parts.append(
+        f"- **Sample intensity columns** ({len(intensity_cols)}): "
+        + (", ".join(f"`{c}`" for c in intensity_cols[:8])
+           + (f" ... and {len(intensity_cols) - 8} more"
+              if len(intensity_cols) > 8 else "")
+           if intensity_cols else "none detected")
+    )
+    if metadata_cols:
+        parts.append(
+            f"- **Metadata columns to remove** ({len(metadata_cols)}): "
+            + ", ".join(f"`{c}`" for c in metadata_cols[:8])
+            + (f" ... and {len(metadata_cols) - 8} more"
+               if len(metadata_cols) > 8 else "")
+        )
+
+    parts.append("\nWould you like me to transform this data to "
+                 "Generic format? Let me know if you'd also like any "
+                 "filtering (e.g., remove low-quality rows by score or "
+                 "grade — you tell me the column and threshold).")
+
+    return FormatDiagnosticResult(
+        detected_format=detected,
+        is_supported=False,
+        message="\n".join(parts),
+        lipid_name_column=lipid_col,
+        intensity_columns=intensity_cols,
+        metadata_columns=metadata_cols,
+    )
+
+
 def _long_layout_message(layout: LongLayout) -> str:
     """The Transform tab's first message for a file with one row per
     lipid and sample."""
@@ -134,15 +177,24 @@ class TransformWorkflow:
     AIChatWorkflow inherits them."""
 
     @staticmethod
-    def diagnose_format(df: pd.DataFrame) -> FormatDiagnosticResult:
+    def diagnose_format(
+        df: pd.DataFrame,
+        roles: Optional[ColumnRoles] = None,
+        long_overruled: bool = False,
+    ) -> FormatDiagnosticResult:
         """Run format diagnostic on uploaded data.
 
-        Checks whether data is already in a supported format. If not,
-        analyzes the schema to guess which columns are lipid names,
-        sample intensities, and metadata.
+        Checks whether data is already in a supported format. If not, says
+        which columns are lipid names, sample intensities and metadata, or
+        that the file is in long format: from the AI's reading of the
+        columns (``roles``, the one the sidebar shows) when there is one,
+        otherwise from the rules.
 
         Args:
             df: The user's uploaded DataFrame.
+            roles: The AI's reading of the columns, or None.
+            long_overruled: The user said in the sidebar that the file is
+                not in long format, whoever read it so.
 
         Returns:
             FormatDiagnosticResult with detection outcome and column analysis.
@@ -162,7 +214,16 @@ class TransformWorkflow:
 
         # One row per lipid and sample: no column is a sample, and the
         # per-column guess below would call the sample column metadata.
-        layout = SampleInferenceService.long_layout(df)
+        layout = None
+        if long_overruled:
+            pass
+        elif roles is None:
+            layout = SampleInferenceService.long_layout(df)
+        elif roles.layout == 'long':
+            layout = SampleInferenceService.long_layout_of(
+                df, roles.lipid_column, roles.sample_column,
+                None if roles.value_column is None else [roles.value_column],
+            )
         if layout is not None:
             return FormatDiagnosticResult(
                 detected_format=detected,
@@ -170,6 +231,14 @@ class TransformWorkflow:
                 message=_long_layout_message(layout),
                 lipid_name_column=layout.lipid_column,
                 long_layout=layout,
+            )
+
+        if roles is not None and roles.layout == 'wide':
+            samples = list(roles.sample_columns)
+            return _unknown_format_result(
+                detected, roles.lipid_column, samples,
+                [c for c in df.columns
+                 if c != roles.lipid_column and c not in samples],
             )
 
         # UNKNOWN format — analyze columns
@@ -206,41 +275,8 @@ class TransformWorkflow:
             if pd.api.types.is_numeric_dtype(series):
                 intensity_cols.append(col)
 
-        # Build diagnostic message
-        parts = ["Your data doesn't match any supported format. "
-                 "Here's what I found:\n"]
-        if lipid_col:
-            parts.append(f"- **Lipid names column**: `{lipid_col}`")
-        else:
-            parts.append("- **Lipid names column**: could not determine "
-                         "— please tell me which column has lipid names")
-        parts.append(
-            f"- **Sample intensity columns** ({len(intensity_cols)}): "
-            + (", ".join(f"`{c}`" for c in intensity_cols[:8])
-               + (f" ... and {len(intensity_cols) - 8} more"
-                  if len(intensity_cols) > 8 else "")
-               if intensity_cols else "none detected")
-        )
-        if metadata_cols:
-            parts.append(
-                f"- **Metadata columns to remove** ({len(metadata_cols)}): "
-                + ", ".join(f"`{c}`" for c in metadata_cols[:8])
-                + (f" ... and {len(metadata_cols) - 8} more"
-                   if len(metadata_cols) > 8 else "")
-            )
-
-        parts.append("\nWould you like me to transform this data to "
-                     "Generic format? Let me know if you'd also like any "
-                     "filtering (e.g., remove low-quality rows by score or "
-                     "grade — you tell me the column and threshold).")
-
-        return FormatDiagnosticResult(
-            detected_format=detected,
-            is_supported=False,
-            message="\n".join(parts),
-            lipid_name_column=lipid_col,
-            intensity_columns=intensity_cols,
-            metadata_columns=metadata_cols,
+        return _unknown_format_result(
+            detected, lipid_col, intensity_cols, metadata_cols,
         )
 
     @staticmethod
@@ -293,6 +329,8 @@ class TransformWorkflow:
     def start_transform_chat(
         source_df: pd.DataFrame,
         raw_pipeline_import: bool = False,
+        roles: Optional[ColumnRoles] = None,
+        long_overruled: bool = False,
     ) -> Tuple[FormatDiagnosticResult, ChatSession]:
         """Diagnose the data and open the Transform tab's conversation.
 
@@ -304,10 +342,15 @@ class TransformWorkflow:
         already Generic-shaped, so filter / normalize requests are not
         framed as preprocessing before a conversion.
 
+        ``roles`` and ``long_overruled`` are the sidebar's reading of the
+        columns (see ``diagnose_format``), so the two agree.
+
         Returns:
             ``(diagnostic, session)``.
         """
-        diagnostic = TransformWorkflow.diagnose_format(source_df)
+        diagnostic = TransformWorkflow.diagnose_format(
+            source_df, roles, long_overruled,
+        )
         if raw_pipeline_import:
             diagnostic = replace(
                 diagnostic,

@@ -109,6 +109,9 @@ AI_STUDIO_KEYS = dict(
         'chat_studio_normalization',
         'chat_studio_bqc_label',
         'chat_transform_diagnostic', 'chat_turn_ids',
+        # The sidebar reading the diagnostic was built from (see
+        # display_transform_chat).
+        'chat_transform_basis',
         'chat_pending_prompt_dq', 'chat_pending_prompt_transform',
         'chat_pending_prompt_lc',
         'chat_lc_retry_input',

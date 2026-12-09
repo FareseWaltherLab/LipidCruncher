@@ -168,24 +168,36 @@ class SampleInferenceService:
                 sample, most = col, n
         if sample is None:
             return None
+        return SampleInferenceService.long_layout_of(df, lipid, sample)
 
-        numeric = [
-            c for c in df.columns
-            if c not in (lipid, sample)
-            and pd.api.types.is_numeric_dtype(df[c])
-            and not SampleInferenceService.looks_like_metadata(c)
-        ]
-        named = [
-            c for c in numeric
-            if _VALUE_WORDS & set(re.split(r'[^a-z]+', str(c).lower()))
-        ]
+    @staticmethod
+    def long_layout_of(
+        df: pd.DataFrame, lipid, sample, value_columns: Optional[Sequence] = None,
+    ) -> LongLayout:
+        """The long layout with these lipid and sample columns (found by
+        ``long_layout``, or read by the AI): its samples, its intensity
+        columns (``value_columns`` if given, else those named for it, else
+        every numeric column that is not metadata) and its repeated
+        lipid-sample pairs."""
+        if value_columns is None:
+            numeric = [
+                c for c in df.columns
+                if c not in (lipid, sample)
+                and pd.api.types.is_numeric_dtype(df[c])
+                and not SampleInferenceService.looks_like_metadata(c)
+            ]
+            named = [
+                c for c in numeric
+                if _VALUE_WORDS & set(re.split(r'[^a-z]+', str(c).lower()))
+            ]
+            value_columns = named or numeric
         pairs = df.groupby([lipid, sample]).size()
         repeated = pairs[pairs > 1]
         return LongLayout(
             lipid_column=str(lipid),
             sample_column=str(sample),
             samples=tuple(str(s) for s in df[sample].dropna().unique()),
-            value_columns=tuple(str(c) for c in (named or numeric)),
+            value_columns=tuple(str(c) for c in value_columns),
             repeated_pairs=len(repeated),
             repeated_example=(
                 tuple(str(v) for v in repeated.index[0]) if len(repeated)

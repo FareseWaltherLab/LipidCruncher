@@ -135,7 +135,11 @@ def run_case(case: C.EvalCase) -> dict:
             )
             outcome["answer"] = "".join(stream)
         elif case.tab == "transform":
-            _, session = AIChatWorkflow.start_transform_chat(df)
+            # As the app opens the tab: from the AI's reading of the
+            # upload's columns, which the sidebar asked for (2026-12-08).
+            _, session = AIChatWorkflow.start_transform_chat(
+                df, roles=AIStudioWorkflow.detect_column_roles(df),
+            )
             result = finish(AIChatWorkflow.stream_transform_message(
                 user_message=case.question,
                 session=session,

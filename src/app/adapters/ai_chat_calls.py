@@ -223,6 +223,16 @@ class AIChatCalls:
         return roles
 
     @classmethod
+    def studio_transform_reading(cls, df: pd.DataFrame) -> tuple:
+        """The sidebar's reading of the columns, for the Transform tab:
+        (the AI's ColumnRoles or None, whether the user answered that the
+        file is not in long format)."""
+        return (
+            cls.studio_column_roles(df),
+            st.session_state.get('studio_long_layout_radio', 'Yes') != 'Yes',
+        )
+
+    @classmethod
     def record_ai_execution(cls) -> None:
         """Count one execution of AI-generated code for this session."""
         from ..services.ai_chat.usage_limits import UsageLimitService

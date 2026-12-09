@@ -143,17 +143,33 @@ def display_transform_chat(source_df) -> None:
         source_df: The user's uploaded DataFrame (pre-standardization).
     """
     from app.workflows.ai_chat import AIChatWorkflow
+    from app.workflows.ai_studio import AIStudioWorkflow
     from ._data_transform_ui import render_transform_chat
 
-    if st.session_state.get('chat_transform_session') is None:
+    # The opening message follows the sidebar's reading of the columns;
+    # until the user writes, a changed reading (an overruled long layout)
+    # rebuilds it.
+    roles, long_overruled = StreamlitAdapter.studio_transform_reading(source_df)
+    basis = (roles, long_overruled)
+    session = st.session_state.get('chat_transform_session')
+    if session is None or (
+        not session.messages
+        and st.session_state.get('chat_transform_basis') != basis
+    ):
         diagnostic, session = AIChatWorkflow.start_transform_chat(
             source_df,
+            # Raw data the pipeline standardized; raw data it never did is
+            # read like an upload.
             raw_pipeline_import=(
                 st.session_state.get('chat_studio_pipeline_source') == 'raw'
+                and bool(AIStudioWorkflow.detected_sample_columns(source_df)[1])
             ),
+            roles=roles,
+            long_overruled=long_overruled,
         )
         st.session_state.chat_transform_diagnostic = diagnostic
         st.session_state.chat_transform_session = session
+        st.session_state.chat_transform_basis = basis
 
     render_transform_chat(source_df)
 
