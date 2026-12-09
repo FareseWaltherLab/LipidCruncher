@@ -822,3 +822,19 @@ _WORDING_ANSWERS = [
 def test_wording_answers_are_graded(case_id, answer, passes):
     failures = score_usability("", answer, C.by_id(case_id))
     assert (failures == []) == passes, failures
+
+
+def test_every_lipid_with_a_text_significance_column_passes():
+    """2026-12-09 eval: all 24 lipids, a Direction column saying 'Not
+    significant' for the rest, and no yes/no column, failed."""
+    import numpy as np
+    case = C.by_id("species_changed_unequal")
+    lc = _lc(case)
+    res = lc.compare_species("WT", "KO")
+    res["Direction"] = np.where(res["log2FC"] > 0, "Up in KO", "Down in KO")
+    res.loc[~res["significant"], "Direction"] = "Not significant"
+    table = res[["LipidMolec", "ClassKey", "log2FC", "p_value", "Direction"]]
+    assert score_pipeline_lc(case, lc, result_df=table) == []
+    # Every row marked as a change is a different answer.
+    table = table.assign(Direction=np.where(res["log2FC"] > 0, "Up", "Down"))
+    assert score_pipeline_lc(case, lc, result_df=table)

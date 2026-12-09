@@ -367,6 +367,10 @@ def score_figure(expected, figure: Any) -> List[str]:
     return failures
 
 
+# A text column's value for a row the table lists but does not count.
+_UNMARKED = r"\s*(not\b|ns\b|n\.s\.|no change|unchanged|none\b)"
+
+
 def _score_table(expected: pd.Series, result_df: Any) -> List[str]:
     """Check ``result_df`` lists exactly ``expected``'s keys with a column
     holding its values (only the keys, when ``expected`` is an Index)."""
@@ -390,12 +394,19 @@ def _score_table(expected: pd.Series, result_df: Any) -> List[str]:
         return failures + [f"no column lists the pipeline's keys (e.g. {example!r})"]
 
     got = set(table[key].astype(str))
-    # A table of every lipid with a yes/no column marking exactly the
-    # pipeline's answer gives that answer too.
-    for flag in table.select_dtypes(bool).columns:
-        marked = set(table.loc[table[flag], key].astype(str))
+    # A table of every lipid with a column marking exactly the pipeline's
+    # answer gives that answer too: a yes/no column, or a text one whose
+    # other rows say so ('Not significant', 'ns'; 2026-12-09 eval).
+    flags = [table[c] for c in table.select_dtypes(bool).columns]
+    flags += [
+        ~table[c].astype(str).str.match(_UNMARKED, case=False)
+        for c in table.columns
+        if c != key and table[c].dtype == object
+    ]
+    for flag in flags:
+        marked = set(table.loc[flag, key].astype(str))
         if got > want and marked == want:
-            table = table[table[flag]]
+            table = table[flag]
             got = marked
             break
     if got != want:
