@@ -64,12 +64,59 @@ def load_dataset(name: str):
         return ref.load_unequal(), ExperimentConfig(
             conditions_list=["WT", "KO"], number_of_samples_list=[3, 4],
         )
-    if name == C.SKYLINE_LONG:
+    if name == C.RAW_IMPORT:
+        return ref.load_raw_import(), ExperimentConfig(
+            conditions_list=["WT", "KO"], number_of_samples_list=[3, 4],
+        )
+    if name == C.BQC_NOISY:
+        return ref.load_bqc_noisy(), ExperimentConfig(
+            conditions_list=["WT", "KO", "BQC"], number_of_samples_list=[3, 3, 3],
+        )
+    if name == C.THREE_MIXED:
+        return ref.load_three_mixed(), ExperimentConfig(
+            conditions_list=["WT", "KO", "KO2"], number_of_samples_list=[3, 3, 3],
+        )
+    if name == C.EXCLUDED:
+        return ref.load_excluded_sample(), ExperimentConfig(
+            conditions_list=["WT", "KO"], number_of_samples_list=[3, 2],
+        )
+    if name in _UPLOADS:
         # Raw, pre-Generic data: the Transform tab needs no experiment.
-        return make_skyline_long(), None
+        return _UPLOADS[name](), None
     if name == C.APP:
         return None, None
     if name == C.STUDIO:
         # Raw, pre-Generic data: the Transform tab needs no experiment.
         return pd.read_csv(os.path.join(FIXTURES, "ai_studio_test_dataset.csv")), None
     raise KeyError(f"Unknown dataset {name!r}")
+
+
+# Uploads for the Transform tab, which needs no experiment.
+_UPLOADS = {
+    C.SKYLINE_LONG: make_skyline_long,
+    C.AREA_HEIGHT: ref.load_area_height,
+    C.TRANSPOSED: ref.load_transposed,
+    C.TEXT_NUMBERS: ref.load_text_numbers,
+    C.DUPLICATE_ADDUCTS: ref.load_duplicate_adducts,
+    C.LONG_PLAIN: ref.load_long_plain,
+    C.TECH_REPS: ref.load_technical_replicates,
+}
+
+
+def bqc_label(name: str):
+    """The BQC condition of a dataset, as the sidebar names it."""
+    return "BQC" if name in (C.CANONICAL_BQC, C.BQC_NOISY) else None
+
+
+def confirmed_samples(name: str, df: pd.DataFrame):
+    """The sample columns the AI Studio sidebar confirms for an upload,
+    which the Transform tab is given: none for a file with one row per
+    lipid and sample (the sidebar sends it to Transform first) or with
+    samples as rows (its columns are lipids, not samples)."""
+    if name == C.STUDIO:
+        return list(df.columns[6:])
+    if name == C.AREA_HEIGHT:
+        return [c for c in df.columns if c.startswith("Area[")]
+    if name in (C.TEXT_NUMBERS, C.DUPLICATE_ADDUCTS, C.TECH_REPS):
+        return [c for c in df.columns if c[:2] in ("WT", "KO")]
+    return None

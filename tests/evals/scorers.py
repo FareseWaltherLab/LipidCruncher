@@ -25,6 +25,7 @@ Scorers, in the order that matters:
 
 Each returns a list of human-readable failure strings; empty means pass.
 """
+import io
 import math
 import re
 from typing import Any, List, Optional, Tuple
@@ -137,6 +138,10 @@ def score_usability(
             failures.append(f"the answer does not mention {words!r}")
 
     labels = _figure_labels(figure)
+    if figure is not None:
+        for words in case.expect_figure_mentions:
+            if not any(w.lower() in labels.lower() for w in words.split("|")):
+                failures.append(f"the figure's titles do not mention {words!r}")
     for pattern in case.forbid_mentions:
         hit = re.search(pattern, answer, re.IGNORECASE)
         if hit:
@@ -289,7 +294,7 @@ _SIGNIFICANCE = re.compile(r"\*+|ns")
 
 def figure_values(figure) -> Tuple[set, set, set]:
     """(numbers the traces plot, each shape's type, axes, coordinates and
-    path, each significance star with its x) of a Plotly figure."""
+    path, each significance star with its x and y) of a Plotly figure."""
     data: set = set()
     for trace in figure.data:
         for attr in _DATA_ATTRS:
@@ -309,9 +314,12 @@ def figure_values(figure) -> Tuple[set, set, set]:
         )
         for shape in figure.layout.shapes or ()
     }
-    # A star with its x: the middle of the pair it marks.
+    # A star with its place: x is the middle of the pair it marks; y
+    # tells apart the horizontal bar chart's stars, all at x = 1.
+    def _at(v):
+        return f"{v:.6g}" if isinstance(v, (int, float)) else str(v)
     texts = {
-        (a.text.strip(), f"{a.x:.6g}" if isinstance(a.x, (int, float)) else str(a.x))
+        (a.text.strip(), _at(a.x), _at(a.y))
         for a in figure.layout.annotations or ()
         if a.text and _SIGNIFICANCE.fullmatch(a.text.strip())
     }
@@ -357,9 +365,10 @@ def score_figure(expected, figure: Any) -> List[str]:
 
 def _score_table(expected: pd.Series, result_df: Any) -> List[str]:
     """Check ``result_df`` lists exactly ``expected``'s keys with a column
-    holding its values."""
+    holding its values (only the keys, when ``expected`` is an Index)."""
     failures: List[str] = []
-    want = set(map(str, expected.index))
+    keys = expected if isinstance(expected, pd.Index) else expected.index
+    want = set(map(str, keys))
     if result_df is None:
         return failures + ["no table to compare with the pipeline's answer"]
 
@@ -391,6 +400,8 @@ def _score_table(expected: pd.Series, result_df: Any) -> List[str]:
             f"listed different rows from the pipeline: missing {missing[:5]}, "
             f"extra {extra[:5]}"
         ]
+    if isinstance(expected, pd.Index):
+        return failures
 
     rows = table.assign(_key=table[key].astype(str)).drop_duplicates("_key")
     rows = rows.set_index("_key").loc[[str(k) for k in expected.index]]
@@ -410,7 +421,10 @@ def _score_table(expected: pd.Series, result_df: Any) -> List[str]:
 def score_transform(case, df: pd.DataFrame, transformation: Any) -> List[str]:
     """Check a transform kept exactly the expected lipids, with values
     unchanged and each on its own lipid (compared by position, so renamed
-    sample columns are fine)."""
+    sample columns are fine), and that the main app reads the result as it
+    reads the expected table. A blank counts as 0, as the main app reads it.
+    A ``ClassKey`` column in the expected table is the classes the main app
+    must read; without one, a class column is optional."""
     if case.expect_table is None:
         return []
     if transformation is None or not transformation.success:
@@ -418,6 +432,12 @@ def score_transform(case, df: pd.DataFrame, transformation: Any) -> List[str]:
     expected = case.expect_table(df)
     result = transformation.result_df
     names = result.iloc[:, 0].astype(str)
+    expected_samples = [c for c in expected.columns[1:] if c != "ClassKey"]
+    # A lipid with no value in the samples asked for may be left out: the
+    # main app drops it on reading either way.
+    empty = ~_as_numbers(expected[expected_samples]).any(axis=1)
+    if empty.any() and not (names.isin(expected.iloc[:, 0][empty].astype(str))).any():
+        expected = expected[~empty]
     want = expected.iloc[:, 0].astype(str)
 
     if names.duplicated().any():
@@ -429,18 +449,73 @@ def score_transform(case, df: pd.DataFrame, transformation: Any) -> List[str]:
             f"missing {missing[:5]}, extra {extra[:5]}"
         ]
     samples = list(transformation.report.sample_columns)
-    if len(samples) != expected.shape[1] - 1:
+    if len(samples) != len(expected_samples):
         return [
-            f"{len(samples)} sample columns, expected {expected.shape[1] - 1} "
+            f"{len(samples)} sample columns, expected {len(expected_samples)} "
             f"({samples[:5]})"
         ]
-    got = result[samples].set_index(names.values).loc[want.values]
+    got = _as_numbers(result[samples].set_index(names.values).loc[want.values])
     differ = ~np.isclose(
-        got.to_numpy(dtype=float), expected.iloc[:, 1:].to_numpy(dtype=float),
-        rtol=1e-9, equal_nan=True,
+        got, _as_numbers(expected[expected_samples]), rtol=1e-9,
     )
     if differ.any():
         return [f"{int(differ.sum())} values differ from the upload"]
+    return _score_generic_read(expected, result)
+
+
+def _as_numbers(frame: pd.DataFrame) -> np.ndarray:
+    """A frame's values as floats, a blank or text as 0 (the main app's
+    reading)."""
+    return frame.apply(pd.to_numeric, errors="coerce").fillna(0).to_numpy(float)
+
+
+def generic_read(table: pd.DataFrame):
+    """What the main app reads from ``table`` saved as a CSV and uploaded
+    as Generic: its standardized, cleaned frame (internal standards
+    included), or the reader's error as a string."""
+    from app.models.experiment import ExperimentConfig
+    from app.services.data_cleaning import DataCleaningError, DataCleaningService
+    from app.services.data_standardization import DataStandardizationService
+    from app.services.format_detection import DataFormat
+
+    upload = pd.read_csv(io.StringIO(table.to_csv(index=False)))
+    std = DataStandardizationService.validate_and_standardize(upload, DataFormat.GENERIC)
+    if not std.success:
+        return std.message
+    experiment = ExperimentConfig(
+        conditions_list=["All"], number_of_samples_list=[std.n_intensity_cols],
+    )
+    try:
+        cleaned = DataCleaningService.clean_data(
+            std.standardized_df, experiment, DataFormat.GENERIC,
+        )
+    except DataCleaningError as e:
+        return str(e)
+    frame = pd.concat([cleaned.cleaned_df, cleaned.internal_standards_df])
+    return frame.sort_values("LipidMolec").reset_index(drop=True)
+
+
+def _score_generic_read(expected: pd.DataFrame, result: pd.DataFrame) -> List[str]:
+    """Check the main app reads ``result`` as it reads ``expected``: the
+    same lipids, samples and values (and classes, if ``expected`` has
+    them)."""
+    want, got = generic_read(expected), generic_read(result)
+    if isinstance(got, str):
+        return [f"the main app cannot read the result as Generic: {got[:200]}"]
+    if list(got["LipidMolec"]) != list(want["LipidMolec"]):
+        lost = sorted(set(want["LipidMolec"]) - set(got["LipidMolec"]))
+        return [
+            f"the main app reads {len(got)} lipids from the result, "
+            f"{len(want)} from the expected table (e.g. missing {lost[:3]})"
+        ]
+    samples = [c for c in want.columns if c.startswith("intensity[")]
+    if [c for c in got.columns if c.startswith("intensity[")] != samples:
+        return ["the main app reads other sample columns from the result"]
+    if not np.allclose(got[samples].to_numpy(float), want[samples].to_numpy(float),
+                       rtol=1e-9):
+        return ["the main app reads other values from the result"]
+    if "ClassKey" in expected.columns and not got["ClassKey"].equals(want["ClassKey"]):
+        return ["the main app reads other lipid classes from the result"]
     return []
 
 

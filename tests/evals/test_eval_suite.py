@@ -35,7 +35,8 @@ from app.workflows.pipeline_api import PipelineAPI
 from tests.ai_turns import finish
 from tests.conftest import make_skyline_long
 from tests.evals import cases as C
-from tests.evals.datasets import FIXTURES, load_dataset
+from tests.evals.datasets import FIXTURES, confirmed_samples, load_dataset
+from tests.evals.datasets import bqc_label as dataset_bqc_label
 from tests.evals import reference_analysis as ref
 from tests.evals.scorers import score_case
 
@@ -71,7 +72,7 @@ def _api_key():
 def run_case(case: C.EvalCase) -> dict:
     """Execute one case against the real AI and normalise what came back."""
     df, experiment = load_dataset(case.dataset)
-    bqc_label = "BQC" if case.dataset == C.CANONICAL_BQC else None
+    bqc_label = dataset_bqc_label(case.dataset)
     outcome = {"code": "", "answer": "", "result_df": None,
                "figure": None, "error": None, "transformation": None, "df": df,
                "unverified_numbers": (),
@@ -95,8 +96,8 @@ def run_case(case: C.EvalCase) -> dict:
                 user_message=case.question,
                 session=session,
                 source_df=df,
-                # As confirmed in the sidebar: the 15 intensity columns.
-                sample_columns=list(df.columns[6:]),
+                # As confirmed in the sidebar (none for a long upload).
+                sample_columns=confirmed_samples(case.dataset, df),
             ))
             outcome["answer"] = result.assistant_message
             t = result.transformation
@@ -115,6 +116,7 @@ def run_case(case: C.EvalCase) -> dict:
                 experiment=experiment,
                 bqc_label=bqc_label,
                 normalization=case.normalization,
+                raw_import=case.raw_import,
             ))
             outcome["answer"] = result.assistant_message
             outcome["code"] = result.code or ""

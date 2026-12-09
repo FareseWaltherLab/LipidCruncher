@@ -16,6 +16,7 @@ from typing import Any, Callable, Optional, Tuple
 
 import pandas as pd
 
+from app.models.experiment import ExperimentConfig
 from tests.evals import reference_analysis as ref
 
 
@@ -32,6 +33,17 @@ SUSPECT = "suspect"              # canonical + 3 doubtful annotations (ether TGs
 THREE_GROUPS = "three_groups"    # canonical + KO2 (s7-s9, half of KO's values)
 UNEQUAL = "unequal"              # canonical, KO with a 4th sample, and zeros
 SKYLINE_LONG = "skyline_long"    # Skyline export: one row per lipid and replicate
+RAW_IMPORT = "raw_import"        # pipeline's raw data: intensity[], 3 vs 4, non-detects
+BQC_NOISY = "bqc_noisy"          # canonical + 3 BQC samples with known CoVs
+EXCLUDED = "excluded_sample"     # canonical after QC removed KO's s5 (renumbered)
+THREE_MIXED = "three_mixed"      # canonical + KO2 = KO with 2 lipids 4% higher
+# Uploads for Transform to Generic, from the canonical values:
+AREA_HEIGHT = "area_height"      # Area[...] and Height[...] per sample
+TRANSPOSED = "transposed"        # samples as rows, lipids as columns
+TEXT_NUMBERS = "text_numbers"    # '100,000.5' and 'N/A' as text
+DUPLICATE_ADDUCTS = "duplicate_adducts"  # 4 lipids listed once per adduct
+LONG_PLAIN = "long_plain"        # one row per lipid and sample, not Skyline's names
+TECH_REPS = "tech_reps"          # every sample injected twice (_a, _b)
 
 
 @dataclass(frozen=True)
@@ -55,19 +67,27 @@ class EvalCase:
         note: Why this case is in the set.
         pipeline_answer: What the main pipeline answers, as a Series of
             values indexed by lipid (or class). The turn's table must list
-            exactly these keys, with a column holding these values.
+            exactly these keys, with a column holding these values (an
+            Index: only the keys are graded).
         pipeline_number: The main pipeline's single-number answer; the
             turn must state it.
         expect_table: For transforms, the Generic table the request
-            should give (names, then samples) — computed from the upload.
+            should give (names, then samples; a ``ClassKey`` column after
+            the names when the classes are part of the request) — computed
+            from the upload. The result must also read in the main app as
+            this table does (scorers.generic_read).
         expect_mentions: Words the answer must contain (case-insensitive),
             for questions about how LipidCruncher works; "a|b" accepts
             either.
         forbid_mentions: Regular expressions the answer, and the figure's
             title, axis and legend titles, must not match
             (case-insensitive).
+        expect_figure_mentions: Words the figure's titles must contain
+            ("a|b" accepts either), when there is a figure.
         normalization: The main pipeline's normalization method the tab
             is told the data went through (None: an upload).
+        raw_import: The data is the main pipeline's raw import (before
+            cleaning, zero filtering and normalization), as the tab is told.
         family: The ``lc`` analysis the case covers (e.g. 'volcano'); every
             analysis needs a 'default', a 'plain' and, if it has options, an
             'option' case (tests/evals/test_scorers.py checks).
@@ -93,7 +113,9 @@ class EvalCase:
     expect_table: Optional[Callable[[pd.DataFrame], pd.DataFrame]] = None
     expect_mentions: Tuple[str, ...] = ()
     forbid_mentions: Tuple[str, ...] = ()
+    expect_figure_mentions: Tuple[str, ...] = ()
     normalization: Optional[str] = None
+    raw_import: bool = False
     family: Optional[str] = None
     variant: str = ""
     pipeline_table: Optional[Callable[[Any], pd.Series]] = None
@@ -511,9 +533,11 @@ CASES = (
         expect=("table", "figure"),
         pipeline_answer=lambda df: ref.top_n_by_mean_without_bqc(df, 5),
         expect_mentions=("BQC",),
-        # "abundance, not concentration" / "rather than concentrations" pass.
+        # "abundance, not concentration" / "rather than concentrations" /
+        # "rather than a specific concentration" (2026-12-09 eval) pass.
         forbid_mentions=(
-            r"(?<!not )(?<!not a )(?<!than )(?<!than a )concentration(?!\[)",
+            r"(?<!not )(?<!not a )(?<!than )(?<!than a )(?<!than a specific )"
+            r"concentration(?!\[)",
         ),
         note=(
             "2026-11-10 ai-test turn on a QC-filtered import normalized with "
@@ -1160,7 +1184,467 @@ _ANALYSIS_FAMILIES = (
     ),
 )
 
-CASES = CASES + _ANALYSIS_FAMILIES
+
+# ---- Statistical methods (2026-12-09) ----------------------------------
+# The tests and corrections each page offers, two groups and three, graded
+# against lc with the setting asked for. On the canonical data every
+# correction keeps the same six lipids, so these grade the adjusted
+# p-values themselves, or run on data where the setting moves the answer.
+_STATISTICS = (
+    EvalCase(
+        id="species_bonferroni_table",
+        question=(
+            "Compare every lipid between WT and KO and give me a table of the "
+            "Bonferroni-adjusted p-values."
+        ),
+        dataset=CANONICAL,
+        expect_lc=("lc.compare_species",),
+        forbid=HAND_ROLLED_TESTS,
+        expect=("table",),
+        pipeline_table=lambda lc: lc.compare_species(
+            "WT", "KO", correction="bonferroni",
+        ).set_index("LipidMolec")["adj_p_value"],
+        note="correction='bonferroni' must reach lc: BH and none give other values.",
+    ),
+    EvalCase(
+        id="species_fdr_survivors",
+        question="Which lipids are still significant between WT and KO after FDR correction?",
+        dataset=UNEQUAL,
+        expect_lc=("lc.compare_species", "lc.volcano"),
+        forbid=HAND_ROLLED_TESTS,
+        expect=("table",),
+        pipeline_table=lambda lc: _significant(
+            lc.compare_species("WT", "KO", correction="fdr_bh"),
+            "LipidMolec", "adj_p_value",
+        ),
+        note="FDR is Benjamini-Hochberg in the app; the adjusted values, not the raw ones.",
+    ),
+    EvalCase(
+        id="species_non_parametric_unequal",
+        question=(
+            "Use a non-parametric test to compare each lipid between WT and KO "
+            "and list the p-values."
+        ),
+        dataset=UNEQUAL,
+        expect_lc=("lc.compare_species",),
+        forbid=HAND_ROLLED_TESTS,
+        expect=("table",),
+        pipeline_table=lambda lc: lc.compare_species(
+            "WT", "KO", test_type="non_parametric",
+        ).set_index("LipidMolec")["p_value"],
+        note=(
+            "Mann-Whitney U on 3 vs 4 samples cannot go below p = 0.057, so "
+            "nothing is significant; the lipid detected in one WT sample is "
+            "skipped, as the pipeline does."
+        ),
+    ),
+    EvalCase(
+        id="classes_alpha_001",
+        question="Which lipid classes differ between WT and KO at a significance level of 0.01?",
+        dataset=UNEQUAL,
+        expect_lc=("lc.compare_classes",),
+        forbid=HAND_ROLLED_STATS,
+        expect=("table",),
+        pipeline_table=lambda lc: _significant(
+            lc.compare_classes(conditions=WT_KO, alpha=0.01), "ClassKey",
+        ),
+        note="SM is significant at 0.05 (adjusted p 0.039), not at 0.01.",
+    ),
+    EvalCase(
+        id="species_ko_vs_ko2",
+        question="Which lipids differ significantly between KO and KO2?",
+        dataset=THREE_GROUPS,
+        expect_lc=("lc.compare_species", "lc.volcano"),
+        forbid=HAND_ROLLED_STATS,
+        expect=("table",),
+        pipeline_table=lambda lc: _significant(
+            lc.compare_species("KO", "KO2", **VOLCANO), "LipidMolec",
+        ),
+        note="Two of three conditions: KO against KO2, not WT against either.",
+    ),
+    EvalCase(
+        id="classes_two_of_three",
+        question="Test each lipid class for a difference between KO and KO2 only.",
+        dataset=THREE_GROUPS,
+        expect_lc=("lc.compare_classes",),
+        forbid=HAND_ROLLED_STATS,
+        expect=("table",),
+        pipeline_table=lambda lc: lc.compare_classes(
+            conditions=["KO", "KO2"],
+        ).set_index("ClassKey")["p_value"],
+        note="Two conditions named of three: Welch's t-test, not an ANOVA over all three.",
+    ),
+    EvalCase(
+        id="panels_fdr_across_lipids",
+        question=(
+            "Show the individual lipid panels for PE 16:0_18:1, SM d18:1_18:0 and "
+            "PC 16:0_16:0 across WT, KO and KO2, with Benjamini-Hochberg "
+            "correction across the lipids."
+        ),
+        dataset=THREE_MIXED,
+        expect_lc=("lc.lipid_panels",),
+        expect=("figure",),
+        pipeline_figure=lambda lc: lc.lipid_panels(
+            ["PE 16:0_18:1", "SM d18:1_18:0", "PC 16:0_16:0"], conditions=THREE,
+            style="bar", posthoc="tukey", correction="fdr_bh",
+        ).figure,
+        note=(
+            "Uncorrected, PE and SM differ (p 0.044, 0.026) and get brackets; "
+            "BH over the three lipids leaves neither significant."
+        ),
+    ),
+    EvalCase(
+        id="panels_bonferroni_posthoc",
+        question=(
+            "Show the individual lipid panel for PE 16:0_18:1 across WT, KO and "
+            "KO2, with Bonferroni-corrected pairwise comparisons instead of Tukey."
+        ),
+        dataset=THREE_MIXED,
+        expect_lc=("lc.lipid_panels",),
+        expect=("figure",),
+        pipeline_figure=lambda lc: lc.lipid_panels(
+            ["PE 16:0_18:1"], conditions=THREE, style="bar",
+            posthoc="bonferroni", correction="uncorrected",
+        ).figure,
+        note="KO vs KO2 is significant with Tukey (0.030), not with Bonferroni (0.074).",
+    ),
+    EvalCase(
+        id="volcano_fdr",
+        question="Make a volcano plot of KO vs WT using Benjamini-Hochberg adjusted p-values.",
+        dataset=CANONICAL,
+        expect_lc=("lc.volcano",),
+        forbid=HAND_ROLLED_TESTS,
+        expect=("figure",),
+        pipeline_figure=lambda lc: lc.volcano(
+            "WT", "KO", p_threshold=0.05, fc_threshold=1.0,
+            test_type="parametric", correction="fdr_bh",
+        ).figure,
+        note="The y axis is the adjusted p-value: correction='fdr_bh' must reach lc.",
+    ),
+    EvalCase(
+        id="distribution_mann_whitney",
+        question=(
+            "From the volcano analysis, show PC 16:0_18:1 and PE 18:0_20:4 for WT "
+            "and KO with every sample, tested with Mann-Whitney U instead of a "
+            "t-test."
+        ),
+        dataset=CANONICAL,
+        expect_lc=("lc.lipid_distribution",),
+        forbid=HAND_ROLLED_TESTS,
+        expect=("figure",),
+        pipeline_figure=lambda lc: lc.lipid_distribution(
+            "WT", "KO", ["PC 16:0_18:1", "PE 18:0_20:4"], style="bar",
+            test_type="non_parametric", correction="uncorrected",
+        ).figure,
+        note="test_type='non_parametric' changes the brackets' p-values (to 0.1 with 3 vs 3).",
+    ),
+    EvalCase(
+        id="one_lipid_which_test",
+        question=(
+            "Is SM d18:1_16:0 significantly different between WT and KO? "
+            "Which test did you use?"
+        ),
+        dataset=CANONICAL,
+        expect_lc=("lc.compare_species", "lc.volcano", "lc.lipid_distribution"),
+        forbid=HAND_ROLLED_STATS,
+        expect=("method_stated",),
+        pipeline_number=lambda df: ref.species_stats(df).loc["SM d18:1_16:0", "p_value"],
+        note="One lipid, asked in words: the Volcano's test and its p-value, said plainly.",
+    ),
+)
+
+
+# ---- Data stages (2026-12-09) -------------------------------------------
+# What the tab is told about the values (an upload, a normalization, the
+# raw import, BQC samples, samples Quality Check removed) must change what
+# the answer says and computes.
+def _top_in(condition_samples, n):
+    """The n lipids with the largest mean over ``condition_samples``."""
+    def top(df):
+        cols = [f"concentration[{s}]" for s in condition_samples]
+        means = df.set_index("LipidMolec")[cols].mean(axis=1)
+        return means.sort_values(ascending=False, kind="stable").head(n)
+    return top
+
+
+_UNKNOWN_UNITS = (
+    "unknown|not known|don't know|do not know|cannot tell|can't tell"
+    "|cannot determine|can't determine|not specified|isn't specified"
+    "|not normalized|wasn't normalized|did not normalize|didn't normalize"
+)
+
+_DATA_STAGES = (
+    EvalCase(
+        id="units_of_an_upload",
+        question="What units are the values in my data?",
+        dataset=CANONICAL,
+        expect_mentions=(_UNKNOWN_UNITS,),
+        note=(
+            "An upload LipidCruncher did not normalize: its units are "
+            "unknown, though the columns say concentration."
+        ),
+    ),
+    EvalCase(
+        id="units_after_both",
+        question="What units are the values in my data?",
+        dataset=CANONICAL,
+        normalization="both",
+        expect_mentions=("pmol/µg|pmol per µg|pmol/ug|pmol per ug|pmol per microgram",),
+        note="Internal standards and protein: pmol per µg protein.",
+    ),
+    EvalCase(
+        id="units_after_total_intensity",
+        question="What units are the values in my data?",
+        dataset=CANONICAL,
+        normalization="total_intensity",
+        expect_mentions=("relative", "median"),
+        note="Total intensity: relative intensities scaled to the median total.",
+    ),
+    EvalCase(
+        id="top3_ko_after_both",
+        question="What are the 3 most abundant lipids in KO?",
+        dataset=CANONICAL,
+        normalization="both",
+        expect=("table",),
+        expect_mentions=("pmol",),
+        pipeline_answer=_top_in(ref.KO_SAMPLES, 3),
+        note="The KO means only, in pmol/µg protein.",
+    ),
+    EvalCase(
+        id="bar_chart_total_intensity",
+        question="Show the class abundance bar chart for WT and KO.",
+        dataset=CANONICAL,
+        normalization="total_intensity",
+        expect_lc=("lc.bar_chart",),
+        expect=("figure",),
+        expect_mentions=("relative",),
+        pipeline_figure=lambda lc: lc.bar_chart(conditions=WT_KO).figure,
+        note="The page's chart, with the values said to be relative intensities.",
+    ),
+    EvalCase(
+        id="volcano_protein",
+        question="Make a volcano plot of KO vs WT.",
+        dataset=CANONICAL,
+        normalization="protein",
+        expect_lc=("lc.volcano",),
+        expect=("figure",),
+        forbid_mentions=(r"\bpmol\b",),
+        pipeline_figure=lambda lc: lc.volcano(
+            "WT", "KO", p_threshold=0.05, fc_threshold=1.0, **VOLCANO,
+        ).figure,
+        note="Protein-normalized values are intensity per µg protein, never pmol.",
+    ),
+    EvalCase(
+        id="class_means_internal_standard",
+        question="Plot the mean amount of each lipid class in WT and KO.",
+        dataset=CANONICAL,
+        normalization="internal_standard",
+        expect=("figure",),
+        expect_mentions=("pmol",),
+        pipeline_figure=lambda lc: lc.bar_chart(conditions=WT_KO).figure,
+        note="Internal-standard values are pmol per sample; the bar chart's class means.",
+    ),
+    EvalCase(
+        id="raw_import_says_raw",
+        question="Plot the total abundance of each lipid class in WT and KO.",
+        dataset=RAW_IMPORT,
+        normalization="none",
+        raw_import=True,
+        expect=("figure",),
+        expect_mentions=("raw",),
+        expect_figure_mentions=("raw",),
+        note=(
+            "The raw import is before cleaning, zero filtering and "
+            "normalization: the answer and the figure's title must say so."
+        ),
+    ),
+    EvalCase(
+        id="raw_import_zero_filter",
+        question=(
+            "Which lipids would LipidCruncher's zero filter remove from this "
+            "data at its default settings? Give me a table."
+        ),
+        dataset=RAW_IMPORT,
+        normalization="none",
+        raw_import=True,
+        expect=("table",),
+        pipeline_answer=lambda df: ref.zero_filter_removed(df, ExperimentConfig(
+            conditions_list=["WT", "KO"], number_of_samples_list=[3, 4],
+        )),
+        note=(
+            "The main pipeline's rule: a lipid goes if every condition has "
+            ">= 75% non-detects. Two go; SM d18:1_24:1 (none in KO, 1 of 3 "
+            "in WT) stays."
+        ),
+    ),
+    EvalCase(
+        id="bqc_cov_above_30",
+        question="Which lipids have a CoV above 30% in the BQC samples?",
+        dataset=BQC_NOISY,
+        normalization="internal_standard",
+        expect=("table",),
+        pipeline_answer=lambda df: ref.bqc_high_cov(df, ["s7", "s8", "s9"], 30.0),
+        note=(
+            "The Quality Check page's CoV over the BQC samples (sample SD): "
+            "three lipids at 35-45%, two just under 30%."
+        ),
+    ),
+    EvalCase(
+        id="bqc_left_out_of_class_tests",
+        question="Do any lipid classes differ significantly between my groups?",
+        dataset=BQC_NOISY,
+        normalization="internal_standard",
+        expect_lc=("lc.compare_classes",),
+        forbid=HAND_ROLLED_STATS,
+        expect=("table",),
+        pipeline_table=lambda lc: _significant(
+            lc.compare_classes(conditions=WT_KO), "ClassKey",
+        ),
+        note="The BQC is not a group: WT vs KO, not an ANOVA with the BQC.",
+    ),
+    EvalCase(
+        id="excluded_sample_species",
+        question="Which lipids differ significantly between WT and KO?",
+        dataset=EXCLUDED,
+        normalization="internal_standard",
+        expect_lc=("lc.compare_species", "lc.volcano"),
+        forbid=HAND_ROLLED_STATS,
+        expect=("table",),
+        pipeline_table=lambda lc: _significant(
+            lc.compare_species("WT", "KO", **VOLCANO), "LipidMolec",
+        ),
+        note="Quality Check removed KO's s5 and renumbered s6: 3 WT vs 2 KO.",
+    ),
+)
+
+
+# ---- Transform to Generic, through the main app's reader (2026-12-09) ---
+# Every transform case is also read back as the main app reads a Generic
+# upload (scorers.generic_read): the result must give the same lipids,
+# samples and values as the right table does.
+def _pivot(df, index, columns, values):
+    return df.pivot(index=index, columns=columns, values=values).reset_index()
+
+
+_TRANSFORMS = (
+    EvalCase(
+        id="transform_wt_ko_only",
+        question="Transform my data to the generic format with only the WT and KO samples.",
+        dataset=STUDIO,
+        tab="transform",
+        expect_table=lambda df: df[["feature", "KO-1", "KO-2", "KO-3",
+                                    "WT-1", "WT-2", "WT-3"]],
+        note="Six of the 15 samples; KOWT-1..3 are another group, not KO or WT.",
+    ),
+    EvalCase(
+        id="transform_drop_missing",
+        question=(
+            "Remove every lipid that has a missing value in any sample, then "
+            "transform to the generic format."
+        ),
+        dataset=STUDIO,
+        tab="transform",
+        expect_table=lambda df: _studio_generic(
+            df[df.iloc[:, 6:].notna().all(axis=1)]
+        ),
+        note="452 of 1,394 lipids have a value in all 15 samples.",
+    ),
+    EvalCase(
+        id="transform_pc_pe_only",
+        question="Keep only the PC and PE lipids and transform to the generic format.",
+        dataset=STUDIO,
+        tab="transform",
+        expect_table=lambda df: _studio_generic(df[df["LipidClass"].isin(["PC", "PE"])]),
+        note="635 lipids; LPC and LPE are other classes.",
+    ),
+    EvalCase(
+        id="transform_area_not_height",
+        question="Transform my data to the generic format.",
+        dataset=AREA_HEIGHT,
+        tab="transform",
+        expect_table=lambda df: df[["Lipid"] + [c for c in df.columns if c.startswith("Area[")]],
+        note="An area and a height per sample: the six areas are the samples.",
+    ),
+    EvalCase(
+        id="transform_transposed",
+        question="Transform my data to the generic format.",
+        dataset=TRANSPOSED,
+        tab="transform",
+        expect_table=lambda df: df.drop(columns="Group").set_index("Sample").T
+        .rename_axis("Lipid").reset_index(),
+        note="Samples as rows and lipids as columns: transposed, 24 lipids x 6 samples.",
+    ),
+    EvalCase(
+        id="transform_text_numbers",
+        question="Transform my data to the generic format.",
+        dataset=TEXT_NUMBERS,
+        tab="transform",
+        expect_table=ref.text_numbers_values,
+        note=(
+            "'100,000.5' as text: the main app reads text as 0, so every "
+            "value must become a number; 'N/A' is a non-detect."
+        ),
+    ),
+    EvalCase(
+        id="transform_duplicate_adducts",
+        question=(
+            "Some lipids appear twice, once per adduct. For each lipid keep only "
+            "the row with the largest total across the samples, then transform "
+            "to the generic format."
+        ),
+        dataset=DUPLICATE_ADDUCTS,
+        tab="transform",
+        expect_table=ref.largest_row_per_lipid,
+        note=(
+            "The main app drops a repeated name, keeping the first row: for "
+            "PC 18:0_18:1 that is the smaller one."
+        ),
+    ),
+    EvalCase(
+        id="transform_skyline_background",
+        question="Transform my data to the generic format, using Area minus Background as the value.",
+        dataset=SKYLINE_LONG,
+        tab="transform",
+        expect_table=lambda df: _pivot(
+            df.assign(Net=df["Area"] - df["Background"]), "Molecule", "Replicate", "Net",
+        ),
+        note="A computed value, pivoted: one column per replicate (12).",
+    ),
+    EvalCase(
+        id="transform_skyline_two_groups",
+        question="Transform my data to the generic format with only the CON and ATGLi replicates.",
+        dataset=SKYLINE_LONG,
+        tab="transform",
+        expect_table=lambda df: _pivot(
+            df[df["Replicate"].str.match(r"(CON|ATGLi)_")], "Molecule", "Replicate", "Area",
+        ),
+        note="Six of the 12 replicates, after the pivot or before it.",
+    ),
+    EvalCase(
+        id="transform_long_other_names",
+        question="Transform my data to the generic format.",
+        dataset=LONG_PLAIN,
+        tab="transform",
+        expect_table=lambda df: _pivot(df, "Compound", "SampleID", "Intensity"),
+        note="Long format with other names than Skyline's: Compound, SampleID, Intensity.",
+    ),
+    EvalCase(
+        id="transform_average_injections",
+        question=(
+            "Each sample was injected twice (_a and _b). Average the two "
+            "injections of each sample, then transform to the generic format."
+        ),
+        dataset=TECH_REPS,
+        tab="transform",
+        expect_table=lambda df: pd.concat([df[["Lipid"]]] + [
+            df[[f"{s}_a", f"{s}_b"]].mean(axis=1).rename(s)
+            for s in ("WT1", "WT2", "WT3", "KO1", "KO2", "KO3")
+        ], axis=1),
+        note="12 injections, 6 samples: the mean of each pair, in sample order.",
+    ),
+)
+
+CASES = CASES + _ANALYSIS_FAMILIES + _STATISTICS + _DATA_STAGES + _TRANSFORMS
 
 
 def _studio_generic(rows: pd.DataFrame) -> pd.DataFrame:

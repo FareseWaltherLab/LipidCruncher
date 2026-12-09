@@ -16,8 +16,9 @@ from app.services.ai_chat.data_transformer import DataTransformerService
 from app.workflows.pipeline_api import PipelineAPI
 from tests.evals import cases as C
 from tests.evals.cases import THREE
-from tests.evals.datasets import load_dataset
+from tests.evals.datasets import bqc_label, load_dataset
 from tests.evals import reference_analysis as ref
+from tests.evals.scorers import _score_generic_read, generic_read
 from tests.evals.scorers import score_figure, score_pipeline_lc
 from tests.evals.scorers import (
     score_case,
@@ -174,6 +175,18 @@ class TestUsability:
         fig.update_layout(yaxis_title="Mean abundance")
         assert not any("figure says" in f for f in score_usability(
             "", "The BQC samples are left out.", case, figure=fig))
+
+    def test_saying_the_values_are_not_a_concentration_passes(self):
+        """2026-12-09 full eval: a correct answer failed for 'in the file's
+        own units rather than a specific concentration'."""
+        case = C.by_id("top_abundant_plot_unnormalized_with_bqc")
+        answer = ("The BQC samples were left out. The values are as uploaded, "
+                  "so they are in the file's own units rather than a specific "
+                  "concentration.")
+        def wording(text):
+            return [f for f in score_usability("", text, case) if "says" in f]
+        assert wording(answer) == []
+        assert wording("The mean concentration, BQC samples left out.")
 
     def test_averaging_in_the_bqc_samples_is_caught(self):
         case = C.by_id("top_abundant_plot_unnormalized_with_bqc")
@@ -425,17 +438,115 @@ class TestTransform:
         ]
 
 
+# (case, transform code, passes): right and wrong answers to the
+# 2026-12-09 transform cases, run through the app's own validator.
+_TRANSFORM_ANSWERS = [
+    ("transform_wt_ko_only",
+     "result_df = df[['feature', 'KO-1', 'KO-2', 'KO-3', 'WT-1', 'WT-2', 'WT-3']]", True),
+    ("transform_wt_ko_only",  # KOWT-1..3 are another group
+     "result_df = df[['feature'] + [c for c in df.columns if c.startswith(('WT', 'KO'))]]",
+     False),
+    ("transform_duplicate_adducts",
+     "t = df.assign(t=df.iloc[:, 2:].sum(axis=1)).sort_values('t', ascending=False)\n"
+     "result_df = t.drop_duplicates('Lipid').drop(columns=['Adduct', 't'])", True),
+    ("transform_duplicate_adducts",  # what the main app would keep
+     "result_df = df.drop_duplicates('Lipid').drop(columns='Adduct')", False),
+    ("transform_transposed",
+     "result_df = df.drop(columns='Group').set_index('Sample').T"
+     ".rename_axis('Lipid').reset_index()", True),
+    ("transform_average_injections",
+     "result_df = pd.DataFrame({'Lipid': df['Lipid'], **{s: df[[s + '_a', s + '_b']]"
+     ".mean(axis=1) for s in ['WT1', 'WT2', 'WT3', 'KO1', 'KO2', 'KO3']}})", True),
+    ("transform_average_injections",  # the first injection only
+     "result_df = df[['Lipid'] + [c for c in df.columns if c.endswith('_a')]]", False),
+]
+
+
+@pytest.mark.parametrize("case_id, code, passes", _TRANSFORM_ANSWERS)
+def test_transform_answers_are_graded(case_id, code, passes):
+    from tests.evals.datasets import confirmed_samples
+    case = C.by_id(case_id)
+    df, _ = load_dataset(case.dataset)
+    t = DataTransformerService.execute_transformation(
+        code, df, sample_columns=confirmed_samples(case.dataset, df),
+    )
+    assert (score_transform(case, df, t) == []) == passes
+
+
+class TestGenericRead:
+    """The round trip: the result must read in the main app as the right
+    table does."""
+
+    @pytest.fixture(scope="class")
+    def expected(self):
+        return ref.load_canonical()[["LipidMolec", "concentration[s1]", "concentration[s2]"]]
+
+    def test_the_same_table_renamed_passes(self, expected):
+        result = expected.set_axis(["Lipid", "A", "B"], axis=1)
+        assert _score_generic_read(expected, result) == []
+
+    def test_a_name_the_main_app_reads_as_a_repeat_fails(self, expected):
+        """'PC(16:0_18:1)' standardizes to PC 16:0_18:1, listed later: the
+        main app keeps the first row, the other adduct's values."""
+        other = expected.head(1).replace({"PC 16:0_18:1": "PC(16:0_18:1)"})
+        other[["concentration[s1]", "concentration[s2]"]] *= 0.1
+        result = pd.concat([other, expected], ignore_index=True)
+        assert _score_generic_read(expected, result)
+
+    def test_numbers_left_as_text_fail(self, expected):
+        """The main app reads '100,000.5' as 0."""
+        result = expected.assign(**{"concentration[s1]": expected["concentration[s1]"].map(
+            lambda v: f"{v * 1000:,.1f}")})
+        assert _score_generic_read(expected, result)
+
+
 def test_every_case_is_scored_against_the_pipeline_where_it_can_be():
-    """Cases with a pipeline answer must run on a dataset that has one."""
+    """Cases with a pipeline answer run on data with an experiment; cases
+    with an expected Generic table are Transform requests on an upload."""
     for case in C.CASES:
+        df, experiment = load_dataset(case.dataset)
         if case.pipeline_answer or case.pipeline_number:
-            assert case.dataset in (
-                C.CANONICAL, C.RAW_REPEATS, C.PG_CORRELATION, C.CANONICAL_BQC,
-            ), case.id
+            assert df is not None and experiment is not None, case.id
         if case.expect_table:
-            assert case.tab == "transform" and case.dataset in (
-                C.STUDIO, C.SKYLINE_LONG,
-            ), case.id
+            assert case.tab == "transform" and experiment is None, case.id
+
+
+_ANSWER_CASES = [c for c in C.CASES if c.pipeline_answer or c.pipeline_number]
+
+
+@pytest.mark.parametrize("case", _ANSWER_CASES, ids=lambda c: c.id)
+def test_the_pipeline_answer_computes_and_grades_itself(case):
+    """Each pipeline_answer / pipeline_number computes on its data (no
+    lipid name that is not there) and passes its own grading."""
+    df, _ = load_dataset(case.dataset)
+    table = None
+    if case.pipeline_answer:
+        expected = case.pipeline_answer(df)
+        assert len(expected), "the pipeline's answer is empty"
+        if isinstance(expected, pd.Index):
+            table = pd.DataFrame({"key": expected})
+        else:
+            table = expected.rename("value").rename_axis("key").reset_index()
+    answer = f"{case.pipeline_number(df)}" if case.pipeline_number else ""
+    assert score_pipeline_parity(case, df, answer, result_df=table) == []
+
+
+_TRANSFORM_CASES = [c for c in C.CASES if c.expect_table]
+
+
+@pytest.mark.parametrize("case", _TRANSFORM_CASES, ids=lambda c: c.id)
+def test_the_expected_generic_table_reads_in_the_main_app(case):
+    """Each expected table is a Generic upload the main app reads, with
+    every expected lipid and sample (a blank expected table, or one the
+    reader drops rows of, would grade nothing)."""
+    df, _ = load_dataset(case.dataset)
+    expected = case.expect_table(df)
+    read = generic_read(expected)
+    assert not isinstance(read, str), read
+    samples = [c for c in expected.columns[1:] if c != "ClassKey"]
+    has_values = expected[samples].apply(pd.to_numeric).fillna(0).ne(0).any(axis=1)
+    assert len(read) == has_values.sum() > 0
+    assert sum(c.startswith("intensity[") for c in read.columns) == len(samples)
 
 
 def test_a_miscolored_direction_chart_fails_usability():
@@ -518,8 +629,7 @@ _PIPELINE_CASES = [c for c in C.CASES if c.pipeline_table or c.pipeline_figure]
 
 def _lc(case):
     df, experiment = load_dataset(case.dataset)
-    bqc = "BQC" if case.dataset == C.CANONICAL_BQC else None
-    return PipelineAPI(df, experiment, bqc)
+    return PipelineAPI(df, experiment, bqc_label(case.dataset))
 
 
 def test_case_ids_are_unique():
