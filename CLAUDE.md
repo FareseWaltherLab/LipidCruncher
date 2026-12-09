@@ -24,6 +24,10 @@ pytest tests/ --cov=src/app --cov-report=term-missing
 
 # Lint (CI fails on any finding; config in ruff.toml)
 ruff check src tests
+
+# AI eval suite (real API calls, about 1.5 cents a case; the key is read
+# from .streamlit/secrets.toml by the test itself)
+lipidcruncher_env/bin/pytest tests/evals/test_eval_suite.py -m eval -k <case>
 ```
 
 `pytest.ini` sets `pythonpath = src scripts`, so tests import as `from app.services...` (not `src.app.services...`).
@@ -57,7 +61,7 @@ UI (src/main_app.py, src/app/ui/)
 - The AI Studio (`src/app/ui/ai_studio/`) is a separate page with three tabs (LipidCruncher Questions, Ask Your Data, Transform to Generic). Ask Your Data is internally still `data_questions` (module names, session keys, log records); it absorbed Custom Visualization on 2026-11-08, so a turn returns a table, a figure, or both. Each tab has its own chat panel under `src/app/ui/ai_chat/_*_ui.py` and its prompt and services under `src/app/services/ai_chat/`.
 - AI chat tabs should **defer to LipidCruncher's main pipeline services** for analytic choices (normalization rules, zero-filter thresholds, statistical defaults) rather than re-inventing looser heuristics. If you need a rule, look in `src/app/services/` first.
 - The Anthropic API key is read from `ANTHROPIC_API_KEY` (env var, or `st.secrets["ANTHROPIC_API_KEY"]` which `main_app.py` promotes into the env). The AI service layer itself never touches Streamlit.
-- **Keep the AI's knowledge in step with main.** After every merge of main into integration, read main's commits since the commit named in `knowledge_base.py`'s docstring (`git log <sha>..main`) for anything a user would notice: inputs, units, defaults, new views or options, renamed controls, changed methods in `docs/`. Update `knowledge_base.py`, `prompt_examples.py`, the `lc` catalog in `prompt_templates.py` and `pipeline_api.py` to match, add an eval case for each change worth one, run the eval suite, and move the docstring's commit to main's head.
+- **Keep the AI's knowledge in step with main.** After every merge of main into integration, read main's commits since the commit named in `knowledge_base.py`'s docstring (`git log <sha>..main`) for anything a user would notice: inputs, units, defaults, new views or options, renamed controls, changed methods in `docs/`. Update `knowledge_base.py`, `prompt_examples.py`, the `lc` catalog in `prompt_templates.py` and `pipeline_api.py` to match, add an eval case for each change worth one, run the eval suite, and move the docstring's commit to main's head. Every `lc` analysis needs eval cases asked as its page does it, in everyday words and (if it has options) with one changed, graded against `lc` with the page's settings spelled out (`pipeline_table` / `pipeline_figure` in `tests/evals/cases.py`); `tests/evals/test_scorers.py` fails until a new analysis has them.
 
 ## Supported data formats
 

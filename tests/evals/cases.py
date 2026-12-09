@@ -12,7 +12,7 @@ Every case records **why it exists**. Cases mined from real failures keep
 their history, since a fixed bug is the cheapest regression test we have.
 """
 from dataclasses import dataclass
-from typing import Callable, Optional, Tuple
+from typing import Any, Callable, Optional, Tuple
 
 import pandas as pd
 
@@ -30,6 +30,7 @@ PG_CORRELATION = "pg_correlation"  # 872 species x 21 samples, as on 2026-10-27
 CANONICAL_BQC = "canonical_bqc"  # canonical + 2 BQC samples (condition "BQC")
 SUSPECT = "suspect"              # canonical + 3 doubtful annotations (ether TGs)
 THREE_GROUPS = "three_groups"    # canonical + KO2 (s7-s9, half of KO's values)
+UNEQUAL = "unequal"              # canonical, KO with a 4th sample, and zeros
 SKYLINE_LONG = "skyline_long"    # Skyline export: one row per lipid and replicate
 
 
@@ -67,6 +68,16 @@ class EvalCase:
             (case-insensitive).
         normalization: The main pipeline's normalization method the tab
             is told the data went through (None: an upload).
+        family: The ``lc`` analysis the case covers (e.g. 'volcano'); every
+            analysis needs a 'default', a 'plain' and, if it has options, an
+            'option' case (tests/evals/test_scorers.py checks).
+        variant: 'default' (asked as the app's page does it), 'option' (a
+            non-default setting) or 'plain' (asked in everyday words).
+        pipeline_table: The pipeline's answer from ``lc`` (a PipelineAPI
+            over the case's data), as a Series keyed by lipid or class; the
+            turn's table must list exactly these keys, with these values.
+        pipeline_figure: The pipeline's figure from ``lc``; the turn's
+            figure must plot exactly its numbers (scorers.score_figure).
     """
     id: str
     question: str
@@ -83,6 +94,10 @@ class EvalCase:
     expect_mentions: Tuple[str, ...] = ()
     forbid_mentions: Tuple[str, ...] = ()
     normalization: Optional[str] = None
+    family: Optional[str] = None
+    variant: str = ""
+    pipeline_table: Optional[Callable[[Any], pd.Series]] = None
+    pipeline_figure: Optional[Callable[[Any], Any]] = None
 
 
 # Analysis the pipeline already implements; writing it by hand means the
@@ -91,12 +106,36 @@ HAND_ROLLED_STATS = (
     "ttest_ind", "ttest_rel", "mannwhitneyu",
     "multipletests", "fdr_", "bonferroni",
 )
+# The same, for a question that names a correction: 'fdr_bh' and
+# 'bonferroni' are then lc's own arguments.
+HAND_ROLLED_TESTS = ("ttest_ind", "ttest_rel", "mannwhitneyu", "multipletests")
+
+
+# The main app's settings the pipeline cases spell out (see
+# EvalCase.pipeline_table / pipeline_figure): the Volcano page's statistics.
+WT_KO = ["WT", "KO"]
+THREE = ["WT", "KO", "KO2"]
+VOLCANO = dict(test_type="parametric", correction="uncorrected")
+
+
+def _significant(table: pd.DataFrame, key: str, value: str = "p_value") -> pd.Series:
+    """The rows ``lc`` marks significant, as ``key`` -> ``value``."""
+    return table[table["significant"]].set_index(key)[value]
+
+
+def _partners(table: pd.DataFrame, lipid: str, value: str) -> pd.Series:
+    """From ``lc.correlations``: each species ``lipid`` was paired with ->
+    that pair's ``value``."""
+    rows = table[(table["LipidMolec"] == lipid) | (table["PartnerMolec"] == lipid)]
+    other = rows["PartnerMolec"].where(rows["LipidMolec"] == lipid, rows["LipidMolec"])
+    return pd.Series(rows[value].to_numpy(), index=other.to_numpy())
 
 
 CASES = (
     # ---- Mined from real preview failures (2026-07-27/28) --------------
     EvalCase(
         id="top10_significant",
+        family="compare_species", variant="default",
         question=(
             "top 10 lipids with the most statistical significance when "
             "comparing WT/KO lipids"
@@ -114,6 +153,10 @@ CASES = (
     ),
     EvalCase(
         id="saturation_tg",
+        family="saturation", variant="default",
+        pipeline_figure=lambda lc: lc.saturation(
+            conditions=WT_KO, classes=["TG"], plot_type="concentration",
+        )["TG"].figure,
         question="Show me the saturation profile for TG, comparing WT and KO.",
         dataset=CANONICAL,
         expect_lc=("lc.saturation",),
@@ -145,6 +188,10 @@ CASES = (
     # ---- Routing: the pipeline owns these analyses ---------------------
     EvalCase(
         id="volcano_plot",
+        family="volcano", variant="default",
+        pipeline_figure=lambda lc: lc.volcano(
+            "WT", "KO", p_threshold=0.05, fc_threshold=1.0, **VOLCANO,
+        ).figure,
         question="Make a volcano plot comparing WT and KO.",
         dataset=CANONICAL,
         expect_lc=("lc.volcano",),
@@ -154,6 +201,8 @@ CASES = (
     ),
     EvalCase(
         id="chain_length_distribution",
+        family="chain_length", variant="default",
+        pipeline_figure=lambda lc: lc.chain_length(conditions=WT_KO).figure,
         question=(
             "Compare the fatty acid chain length distribution between "
             "WT and KO."
@@ -188,6 +237,7 @@ CASES = (
     # the user, which a non-default argument or a later filter can change.
     EvalCase(
         id="significant_changes",
+        family="compare_species", variant="plain",
         question="Which lipids change significantly between WT and KO?",
         dataset=CANONICAL,
         expect_lc=("lc.compare_species", "lc.volcano"),
@@ -350,6 +400,10 @@ CASES = (
     # ---- Mined from power-user feedback (2026-10-21 / 10-27) -----------
     EvalCase(
         id="species_within_class_pie",
+        family="pie_charts", variant="option",
+        pipeline_figure=lambda lc: lc.combine_pies(
+            lc.pie_charts(conditions=WT_KO, species_class="PC"),
+        ).figure,
         question=(
             "Pie chart of the PC species, showing each species' share of "
             "total PC, one pie per condition."
@@ -381,6 +435,7 @@ CASES = (
     ),
     EvalCase(
         id="pg_negative_correlations",
+        family="correlations", variant="plain",
         question=(
             "How many pairs of a PG species with a non-PG species have a "
             "Pearson correlation of -0.85 or lower across all samples, on "
@@ -605,6 +660,507 @@ CASES = (
         ),
     ),
 )
+
+
+# ---- Pipeline analysis families (2026-12-08) ---------------------------
+# Every lc analysis, asked as its page does it ('default'), with a setting
+# changed ('option') and in everyday words ('plain'), and graded against
+# what lc returns with every page setting spelled out. Calling the right
+# helper is not enough: the numbers must be the pipeline's.
+_ANALYSIS_FAMILIES = (
+    # -- compare_species: per-lipid statistics
+    EvalCase(
+        id="species_mann_whitney_bh",
+        family="compare_species", variant="option",
+        question=(
+            "Compare every lipid between WT and KO with a Mann-Whitney U test "
+            "and Benjamini-Hochberg correction, and give me a table with each "
+            "lipid's adjusted p-value."
+        ),
+        dataset=CANONICAL,
+        expect_lc=("lc.compare_species",),
+        forbid=HAND_ROLLED_TESTS,
+        expect=("table",),
+        pipeline_table=lambda lc: lc.compare_species(
+            "WT", "KO", test_type="non_parametric", correction="fdr_bh",
+        ).set_index("LipidMolec")["adj_p_value"],
+        note="test_type and correction must reach lc, not the defaults.",
+    ),
+    EvalCase(
+        id="species_changed_unequal",
+        family="compare_species", variant="plain",
+        question="Which lipids went up or down in the knockout compared with wild type?",
+        dataset=UNEQUAL,
+        expect_lc=("lc.compare_species", "lc.volcano"),
+        forbid=HAND_ROLLED_STATS,
+        expect=("table",),
+        pipeline_table=lambda lc: _significant(
+            lc.compare_species("WT", "KO", alpha=0.05, **VOLCANO), "LipidMolec",
+        ),
+        note=(
+            "3 WT vs 4 KO, with DG 18:0_18:1 detected in one WT sample only: "
+            "the pipeline skips it rather than test it."
+        ),
+    ),
+
+    # -- compare_classes: class-level statistics
+    EvalCase(
+        id="classes_test_table",
+        family="compare_classes", variant="default",
+        question=(
+            "Test each lipid class for a difference between WT and KO and give "
+            "me a table of the p-values."
+        ),
+        dataset=CANONICAL,
+        expect_lc=("lc.compare_classes",),
+        forbid=HAND_ROLLED_STATS,
+        expect=("table",),
+        pipeline_table=lambda lc: lc.compare_classes(
+            conditions=WT_KO,
+        ).set_index("ClassKey")["p_value"],
+        note="Class-level Auto mode for two conditions: Welch's t-test per class.",
+    ),
+    EvalCase(
+        id="classes_pc_pe_only",
+        family="compare_classes", variant="option",
+        question=(
+            "Test only the PC and PE classes for a difference between WT and KO "
+            "and give me their corrected p-values."
+        ),
+        dataset=CANONICAL,
+        expect_lc=("lc.compare_classes",),
+        forbid=HAND_ROLLED_STATS,
+        expect=("table",),
+        pipeline_table=lambda lc: lc.compare_classes(
+            conditions=WT_KO, classes=["PC", "PE"],
+        ).set_index("ClassKey")["adj_p_value"],
+        note="The correction runs over the classes tested: 2, not all 6.",
+    ),
+    EvalCase(
+        id="classes_change_three_groups",
+        family="compare_classes", variant="plain",
+        question="Do any lipid classes change across my three groups?",
+        dataset=THREE_GROUPS,
+        expect_lc=("lc.compare_classes",),
+        forbid=HAND_ROLLED_STATS,
+        expect=("table",),
+        pipeline_table=lambda lc: _significant(
+            lc.compare_classes(conditions=THREE), "ClassKey",
+        ),
+        note="Three conditions: Auto mode picks ANOVA (or Welch's ANOVA).",
+    ),
+
+    # -- class_summary
+    EvalCase(
+        id="class_summary_table",
+        family="class_summary", variant="default",
+        question=(
+            "Give me a table of each lipid class with its number of species "
+            "and its mean abundance."
+        ),
+        dataset=CANONICAL,
+        expect_lc=("lc.class_summary",),
+        expect=("table",),
+        pipeline_table=lambda lc: lc.class_summary().set_index("ClassKey")["n_species"],
+        note='lc.class_summary had no eval: counts per class, not rows.',
+    ),
+    EvalCase(
+        id="species_per_class_large",
+        family="class_summary", variant="plain",
+        question="How many different lipids were found in each class?",
+        dataset=PG_CORRELATION,
+        expect=("table",),
+        pipeline_table=lambda lc: lc.class_summary().set_index("ClassKey")["n_species"],
+        note="872 species: any way of counting is fine, the counts are not.",
+    ),
+
+    # -- correlations
+    EvalCase(
+        id="correlations_of_one_lipid",
+        family="correlations", variant="default",
+        question=(
+            "List the Pearson correlation of PC 16:0_18:1 with every other "
+            "lipid across all samples."
+        ),
+        dataset=CANONICAL,
+        expect_lc=("lc.correlations",),
+        expect=("table",),
+        pipeline_table=lambda lc: _partners(
+            lc.correlations(correction="uncorrected"), "PC 16:0_18:1", "r",
+        ),
+        note="Zeros count as not detected, as in the main app's QC correlation.",
+    ),
+    EvalCase(
+        id="correlations_bh_pg_tg",
+        family="correlations", variant="option",
+        question=(
+            "Correlate the PG species with the TG species. For PG 42:1, give me "
+            "a table of every TG species with the Benjamini-Hochberg adjusted "
+            "p-value of its correlation."
+        ),
+        dataset=PG_CORRELATION,
+        expect_lc=("lc.correlations",),
+        expect=("table",),
+        pipeline_table=lambda lc: _partners(
+            lc.correlations(classes=["PG"], partner_classes=["TG"],
+                            correction="fdr_bh"),
+            "PG 42:1", "adj_p_value",
+        ),
+        note=(
+            "The correction runs over every PG x TG pair (3,000): correlating "
+            "everything, or PG 42:1 alone, adjusts over a different set."
+        ),
+    ),
+
+    # -- bar_chart
+    EvalCase(
+        id="bar_chart_classes",
+        family="bar_chart", variant="default",
+        question="Show the abundance bar chart of every lipid class for WT and KO.",
+        dataset=CANONICAL,
+        expect_lc=("lc.bar_chart",),
+        expect=("figure",),
+        pipeline_figure=lambda lc: lc.bar_chart(
+            conditions=WT_KO, scale="linear", with_stats=True, posthoc=None,
+        ).figure,
+        note="The Abundance Bar Chart page's defaults: linear scale, Auto-mode stars.",
+    ),
+    EvalCase(
+        id="bar_chart_log_bqc",
+        family="bar_chart", variant="option",
+        question="Show the class abundance bar chart on a log10 scale.",
+        dataset=CANONICAL_BQC,
+        expect_lc=("lc.bar_chart",),
+        expect=("figure",),
+        pipeline_figure=lambda lc: lc.bar_chart(
+            conditions=WT_KO, scale="log10", with_stats=True, posthoc=None,
+        ).figure,
+        note="The page leaves the BQC samples out of the bar chart.",
+    ),
+    EvalCase(
+        id="class_amounts_bars",
+        family="bar_chart", variant="plain",
+        question="Plot how much of each lipid class there is in each group, as bars.",
+        dataset=THREE_GROUPS,
+        expect_lc=("lc.bar_chart",),
+        expect=("figure",),
+        pipeline_figure=lambda lc: lc.bar_chart(
+            conditions=THREE, scale="linear", with_stats=True, posthoc=None,
+        ).figure,
+        note="Three conditions: Auto mode adds ANOVA and Tukey's HSD brackets.",
+    ),
+
+    # -- pie_charts
+    EvalCase(
+        id="pie_charts_classes",
+        family="pie_charts", variant="default",
+        question="Show pie charts of the class composition for each condition.",
+        dataset=CANONICAL,
+        expect_lc=("lc.pie_charts",),
+        expect=("figure",),
+        pipeline_figure=lambda lc: lc.combine_pies(
+            lc.pie_charts(conditions=WT_KO),
+        ).figure,
+        note='One pie per condition, stacked as the page lays them out (combine_pies).',
+    ),
+    EvalCase(
+        id="class_shares_ko",
+        family="pie_charts", variant="plain",
+        question=(
+            "What share of the total does each lipid class make up in KO? "
+            "Show it as a pie chart."
+        ),
+        dataset=CANONICAL,
+        expect_lc=("lc.pie_charts",),
+        expect=("figure",),
+        pipeline_figure=lambda lc: lc.pie_charts(conditions=["KO"])["KO"].figure,
+        note="One condition asked for: KO's pie alone, not both.",
+    ),
+
+    # -- saturation
+    EvalCase(
+        id="saturation_percentage_pc",
+        family="saturation", variant="option",
+        question="Show the saturation profile of PC as percentages, WT vs KO.",
+        dataset=CANONICAL,
+        expect_lc=("lc.saturation",),
+        expect=("figure",),
+        pipeline_figure=lambda lc: lc.saturation(
+            conditions=WT_KO, classes=["PC"], plot_type="percentage",
+        )["PC"].figure,
+        note="plot_type='percentage' gives other numbers than the default concentration view.",
+    ),
+    EvalCase(
+        id="pe_more_saturated",
+        family="saturation", variant="plain",
+        question="Are PE lipids more saturated in KO than in WT? Show me.",
+        dataset=CANONICAL,
+        expect_lc=("lc.saturation",),
+        expect=("figure",),
+        pipeline_figure=lambda lc: tuple(
+            lc.saturation(conditions=WT_KO, classes=["PE"], plot_type=view)["PE"].figure
+            for view in ("concentration", "percentage")
+        ),
+        note=(
+            "Asked as a question; the answer is the PE saturation plot, in "
+            "either view: 'more saturated' can mean more SFA or a larger share."
+        ),
+    ),
+
+    # -- chain_length
+    EvalCase(
+        id="chain_length_tg_only",
+        family="chain_length", variant="option",
+        question="Show the fatty acid chain length distribution for TG only, WT vs KO.",
+        dataset=CANONICAL,
+        expect_lc=("lc.chain_length",),
+        expect=("figure",),
+        pipeline_figure=lambda lc: lc.chain_length(
+            conditions=WT_KO, classes=["TG"],
+        ).figure,
+        note="classes=['TG'] must reach lc: all classes plot other values.",
+    ),
+    EvalCase(
+        id="chain_lengths_three_groups",
+        family="chain_length", variant="plain",
+        question="How long are the fatty acid chains in each of my groups? Show me a plot.",
+        dataset=THREE_GROUPS,
+        expect_lc=("lc.chain_length",),
+        expect=("figure",),
+        pipeline_figure=lambda lc: lc.chain_length(conditions=THREE).figure,
+        note='Three conditions, every one plotted.',
+    ),
+
+    # -- fatty_acid_composition
+    EvalCase(
+        id="fach_pc",
+        family="fatty_acid_composition", variant="default",
+        question="Show the fatty acid composition heatmap for PC.",
+        dataset=CANONICAL,
+        expect_lc=("lc.fatty_acid_composition",),
+        expect=("figure",),
+        pipeline_figure=lambda lc: lc.fatty_acid_composition(
+            "PC", conditions=WT_KO,
+        ).figure,
+        note='lc.fatty_acid_composition had no eval.',
+    ),
+    EvalCase(
+        id="fach_tg_ko",
+        family="fatty_acid_composition", variant="option",
+        question="Show the fatty acid composition heatmap for TG, for KO only.",
+        dataset=CANONICAL,
+        expect_lc=("lc.fatty_acid_composition",),
+        expect=("figure",),
+        pipeline_figure=lambda lc: lc.fatty_acid_composition(
+            "TG", conditions=["KO"],
+        ).figure,
+        note="conditions=['KO']: a WT panel is extra data.",
+    ),
+    EvalCase(
+        id="pe_fatty_acid_makeup",
+        family="fatty_acid_composition", variant="plain",
+        question=(
+            "Which fatty acids make up the PE species in each group? Show it "
+            "as a heatmap."
+        ),
+        dataset=CANONICAL,
+        expect_lc=("lc.fatty_acid_composition",),
+        expect=("figure",),
+        pipeline_figure=lambda lc: lc.fatty_acid_composition(
+            "PE", conditions=WT_KO,
+        ).figure,
+        note='Asked in everyday words; the answer is the PE FACH.',
+    ),
+
+    # -- pathway
+    EvalCase(
+        id="pathway_ko_vs_wt",
+        family="pathway", variant="default",
+        question="Show the lipid pathway visualization comparing KO with WT.",
+        dataset=CANONICAL,
+        expect_lc=("lc.pathway",),
+        expect=("figure",),
+        pipeline_figure=lambda lc: lc.pathway("WT", "KO").figure,
+        note='lc.pathway had no eval: fold changes and saturation per class node.',
+    ),
+    EvalCase(
+        id="pathway_plain",
+        family="pathway", variant="plain",
+        question="Draw how the lipid pathways change in KO2 compared with WT.",
+        dataset=THREE_GROUPS,
+        expect_lc=("lc.pathway",),
+        expect=("figure",),
+        pipeline_figure=lambda lc: lc.pathway("WT", "KO2").figure,
+        note='KO2 against WT, of three conditions: not KO.',
+    ),
+
+    # -- volcano
+    EvalCase(
+        id="volcano_strict_pc_tg",
+        family="volcano", variant="option",
+        question=(
+            "Make a volcano plot of KO vs WT for PC and TG only, with p < 0.01 "
+            "and a log2 fold-change threshold of 1.5."
+        ),
+        dataset=CANONICAL,
+        expect_lc=("lc.volcano",),
+        expect=("figure",),
+        pipeline_figure=lambda lc: lc.volcano(
+            "WT", "KO", classes=["PC", "TG"], p_threshold=0.01,
+            fc_threshold=1.5, **VOLCANO,
+        ).figure,
+        note='classes, p_threshold and fc_threshold change the points and the threshold lines.',
+    ),
+    EvalCase(
+        id="fold_change_vs_significance",
+        family="volcano", variant="plain",
+        question="Plot the fold change of every lipid against how significant it is, KO vs WT.",
+        dataset=UNEQUAL,
+        expect_lc=("lc.volcano",),
+        expect=("figure",),
+        pipeline_figure=lambda lc: lc.volcano(
+            "WT", "KO", p_threshold=0.05, fc_threshold=1.0, **VOLCANO,
+        ).figure,
+        note='A volcano plot described, not named; 3 vs 4 samples with zeros.',
+    ),
+
+    # -- lipid_distribution: the volcano page's Individual Lipid Analysis
+    EvalCase(
+        id="distribution_two_lipids",
+        family="lipid_distribution", variant="default",
+        question=(
+            "Show the volcano page's individual lipid analysis for PE 18:0_20:4 "
+            "and Cer d18:1_24:0, WT vs KO."
+        ),
+        dataset=CANONICAL,
+        expect_lc=("lc.lipid_distribution",),
+        expect=("figure",),
+        pipeline_figure=lambda lc: lc.lipid_distribution(
+            "WT", "KO", ["PE 18:0_20:4", "Cer d18:1_24:0"], style="bar", **VOLCANO,
+        ).figure,
+        note="The volcano page's per-lipid view: the volcano test's p-values on the brackets.",
+    ),
+    EvalCase(
+        id="distribution_box",
+        family="lipid_distribution", variant="option",
+        question=(
+            "From the volcano analysis, show box plots of PC 16:0_18:1 and "
+            "SM d18:1_16:0 for WT and KO, with every sample."
+        ),
+        dataset=CANONICAL,
+        expect_lc=("lc.lipid_distribution",),
+        expect=("figure",),
+        pipeline_figure=lambda lc: lc.lipid_distribution(
+            "WT", "KO", ["PC 16:0_18:1", "SM d18:1_16:0"], style="box", **VOLCANO,
+        ).figure,
+        note="style='box' plots quartiles, not mean +/- SD.",
+    ),
+    EvalCase(
+        id="one_lipid_from_the_volcano",
+        family="lipid_distribution", variant="plain",
+        question=(
+            "From the volcano analysis, show how PC 18:0_18:1 differs between "
+            "WT and KO, sample by sample."
+        ),
+        dataset=CANONICAL,
+        expect_lc=("lc.lipid_distribution",),
+        expect=("figure",),
+        pipeline_figure=lambda lc: lc.lipid_distribution(
+            "WT", "KO", ["PC 18:0_18:1"], style="bar", **VOLCANO,
+        ).figure,
+        note="One lipid, its samples and the volcano test's p-value.",
+    ),
+
+    # -- lipid_panels: Individual Lipid Panels, any number of conditions
+    EvalCase(
+        id="panels_three_groups",
+        family="lipid_panels", variant="default",
+        question=(
+            "Show the individual lipid panels for PE 18:0_20:4 and PC 16:0_18:1 "
+            "across WT, KO and KO2."
+        ),
+        dataset=THREE_GROUPS,
+        expect_lc=("lc.lipid_panels",),
+        expect=("figure",),
+        pipeline_figure=lambda lc: lc.lipid_panels(
+            ["PE 18:0_20:4", "PC 16:0_18:1"], conditions=THREE, style="bar",
+            posthoc="tukey", correction="uncorrected",
+        ).figure,
+        note="The panels page's defaults: Level 1 uncorrected, Tukey's HSD for 3+ conditions.",
+    ),
+    EvalCase(
+        id="panels_dunnett",
+        family="lipid_panels", variant="option",
+        question=(
+            "Show the individual lipid panels for PE 18:0_20:4 and PC 16:0_18:1 "
+            "across WT, KO and KO2, with Dunnett's test against WT."
+        ),
+        dataset=THREE_GROUPS,
+        expect_lc=("lc.lipid_panels",),
+        expect=("figure",),
+        pipeline_figure=lambda lc: lc.lipid_panels(
+            ["PE 18:0_20:4", "PC 16:0_18:1"], conditions=THREE, style="bar",
+            posthoc="dunnett", control="WT", correction="uncorrected",
+        ).figure,
+        note="Dunnett brackets only the pairs with WT; Tukey brackets all three.",
+    ),
+    EvalCase(
+        id="panels_plain",
+        family="lipid_panels", variant="plain",
+        question=(
+            "Plot SM d18:1_16:0 in all three groups and mark the pairs that "
+            "differ significantly."
+        ),
+        dataset=THREE_GROUPS,
+        expect_lc=("lc.lipid_panels",),
+        expect=("figure",),
+        pipeline_figure=lambda lc: lc.lipid_panels(
+            ["SM d18:1_16:0"], conditions=THREE, style="bar",
+            posthoc="tukey", correction="uncorrected",
+        ).figure,
+        note='Asked in everyday words; three conditions need the panels, not the volcano view.',
+    ),
+
+    # -- heatmap
+    EvalCase(
+        id="heatmap_species",
+        family="heatmap", variant="default",
+        question="Show the lipidomic heatmap of z-scores for every lipid.",
+        dataset=CANONICAL,
+        expect_lc=("lc.heatmap",),
+        expect=("figure",),
+        pipeline_figure=lambda lc: lc.heatmap(
+            conditions=WT_KO, heatmap_type="regular",
+        ).figure,
+        note='lc.heatmap had no eval: z-scores per lipid and sample.',
+    ),
+    EvalCase(
+        id="heatmap_clustered",
+        family="heatmap", variant="option",
+        question="Show a clustered lipidomic heatmap with 4 clusters.",
+        dataset=CANONICAL,
+        expect_lc=("lc.heatmap",),
+        expect=("figure",),
+        pipeline_figure=lambda lc: lc.heatmap(
+            conditions=WT_KO, heatmap_type="clustered", n_clusters=4,
+        ).figure,
+        note="heatmap_type='clustered' with n_clusters=4 reorders rows and draws cluster lines.",
+    ),
+    EvalCase(
+        id="heatmap_plain",
+        family="heatmap", variant="plain",
+        question="Make a heatmap showing how each lipid goes up or down across the samples.",
+        dataset=UNEQUAL,
+        expect_lc=("lc.heatmap",),
+        expect=("figure",),
+        pipeline_figure=lambda lc: lc.heatmap(
+            conditions=WT_KO, heatmap_type="regular",
+        ).figure,
+        note='Asked in everyday words, on 3 vs 4 samples with zeros.',
+    ),
+)
+
+CASES = CASES + _ANALYSIS_FAMILIES
 
 
 def _studio_generic(rows: pd.DataFrame) -> pd.DataFrame:

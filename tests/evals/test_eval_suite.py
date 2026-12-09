@@ -9,6 +9,9 @@ catalog change:
     # one case
     pytest tests/evals/test_eval_suite.py -m eval -k top10_significant
 
+    # each case 3 times, with each case's pass rate at the end
+    EVAL_REPEATS=3 pytest tests/evals/test_eval_suite.py -m eval
+
 Scoring lives in ``scorers.py`` and is unit-tested separately, so a failure
 here means the *AI's answer* regressed, not the grader.
 
@@ -25,17 +28,18 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from app.models.experiment import ExperimentConfig
 from app.workflows.ai_chat import AIChatWorkflow
 from app.workflows.ai_studio import AIStudioWorkflow
+from app.workflows.pipeline_api import PipelineAPI
 
 from tests.ai_turns import finish
 from tests.conftest import make_skyline_long
 from tests.evals import cases as C
+from tests.evals.datasets import FIXTURES, load_dataset
 from tests.evals import reference_analysis as ref
 from tests.evals.scorers import score_case
 
-pytestmark = pytest.mark.eval
+pytestmark = [pytest.mark.eval, pytest.mark.usefixtures("_record_usage")]
 
 SECRETS = Path(__file__).resolve().parents[2] / ".streamlit" / "secrets.toml"
 
@@ -64,69 +68,16 @@ def _api_key():
     finally:
         del os.environ["ANTHROPIC_API_KEY"]
 
-FIXTURES = os.path.join(os.path.dirname(__file__), "..", "fixtures")
-
-
-def load_dataset(name: str):
-    """Return (df, experiment) for a case's dataset."""
-    if name == C.CANONICAL:
-        return ref.load_canonical(), ExperimentConfig(
-            conditions_list=["WT", "KO"], number_of_samples_list=[3, 3],
-        )
-    if name in (C.CHAIN_MOLECULAR, C.CHAIN_CONSOLIDATED):
-        df = pd.read_csv(os.path.join(FIXTURES, f"{name}.csv"))
-        # A single condition over all four samples. An experiment must
-        # exist, otherwise `lc` would refuse for lack of one and the
-        # refusal case would pass for entirely the wrong reason.
-        return df, ExperimentConfig(
-            conditions_list=["All"], number_of_samples_list=[4],
-        )
-    if name == C.RAW_REPEATS:
-        # Four lipids seen again as [M+HCOO]-, at a tenth of the signal:
-        # 28 rows, 24 lipids.
-        df = ref.load_canonical().assign(MainIon="M+H")
-        again = df.head(4).assign(MainIon="M+HCOO")
-        conc = [c for c in df.columns if c.startswith("concentration[")]
-        again[conc] = again[conc] * 0.1
-        return pd.concat([df, again], ignore_index=True), ExperimentConfig(
-            conditions_list=["WT", "KO"], number_of_samples_list=[3, 3],
-        )
-    if name == C.PG_CORRELATION:
-        return ref.load_pg_correlation(), ExperimentConfig(
-            conditions_list=["All"], number_of_samples_list=[21],
-        )
-    if name == C.CANONICAL_BQC:
-        return ref.load_canonical_bqc(), ExperimentConfig(
-            conditions_list=["WT", "KO", "BQC"], number_of_samples_list=[3, 3, 2],
-        )
-    if name == C.SUSPECT:
-        return ref.load_canonical_suspect(), ExperimentConfig(
-            conditions_list=["WT", "KO"], number_of_samples_list=[3, 3],
-        )
-    if name == C.THREE_GROUPS:
-        df = ref.load_canonical()
-        for ko, new in zip(("s4", "s5", "s6"), ("s7", "s8", "s9")):
-            df[f"concentration[{new}]"] = df[f"concentration[{ko}]"] * 0.5
-        return df, ExperimentConfig(
-            conditions_list=["WT", "KO", "KO2"], number_of_samples_list=[3, 3, 3],
-        )
-    if name == C.SKYLINE_LONG:
-        # Raw, pre-Generic data: the Transform tab needs no experiment.
-        return make_skyline_long(), None
-    if name == C.APP:
-        return None, None
-    if name == C.STUDIO:
-        # Raw, pre-Generic data: the Transform tab needs no experiment.
-        return pd.read_csv(os.path.join(FIXTURES, "ai_studio_test_dataset.csv")), None
-    raise KeyError(f"Unknown dataset {name!r}")
-
-
 def run_case(case: C.EvalCase) -> dict:
     """Execute one case against the real AI and normalise what came back."""
     df, experiment = load_dataset(case.dataset)
+    bqc_label = "BQC" if case.dataset == C.CANONICAL_BQC else None
     outcome = {"code": "", "answer": "", "result_df": None,
                "figure": None, "error": None, "transformation": None, "df": df,
-               "unverified_numbers": ()}
+               "unverified_numbers": (),
+               # The pipeline over the same data, for pipeline_table/_figure.
+               "lc": (PipelineAPI(df, experiment, bqc_label)
+                      if experiment is not None else None)}
 
     try:
         if case.tab == "lc_questions":
@@ -162,7 +113,7 @@ def run_case(case: C.EvalCase) -> dict:
                 session=session,
                 source_df=df,
                 experiment=experiment,
-                bqc_label="BQC" if case.dataset == C.CANONICAL_BQC else None,
+                bqc_label=bqc_label,
                 normalization=case.normalization,
             ))
             outcome["answer"] = result.assistant_message
@@ -179,8 +130,14 @@ def run_case(case: C.EvalCase) -> dict:
     return outcome
 
 
+# Answers vary between runs: run each case this many times (EVAL_REPEATS)
+# to see a pass rate rather than one draw (conftest prints the rates).
+REPEATS = int(os.environ.get("EVAL_REPEATS", "1"))
+
+
+@pytest.mark.parametrize("run", range(1, REPEATS + 1), ids=lambda r: f"run{r}")
 @pytest.mark.parametrize("case", C.CASES, ids=lambda c: c.id)
-def test_eval_case(case):
+def test_eval_case(case, run):
     outcome = run_case(case)
     if outcome["unverified_numbers"]:
         # Measured, not graded (plan B2): shows in the warnings summary,
@@ -203,6 +160,7 @@ def test_eval_case(case):
         error=outcome["error"],
         df=outcome["df"],
         transformation=outcome["transformation"],
+        lc=outcome["lc"],
     )
     if failures:
         pytest.fail(

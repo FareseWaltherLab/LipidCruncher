@@ -72,6 +72,19 @@ def load_canonical_suspect() -> pd.DataFrame:
     return pd.concat([load_canonical(), extra], ignore_index=True)
 
 
+def load_unequal() -> pd.DataFrame:
+    """The canonical dataset with unequal groups and non-detects: KO gains
+    a 4th sample (s7, 1.05 x s4), DG 18:0_18:1 is zero in two of the three
+    WT samples (so the species comparison skips it: under 2 valid
+    replicates) and SM d18:1_24:1 is zero in one KO sample."""
+    df = load_canonical()
+    df["concentration[s7]"] = df["concentration[s4]"] * 1.05
+    dg = df["LipidMolec"] == "DG 18:0_18:1"
+    df.loc[dg, ["concentration[s1]", "concentration[s2]"]] = 0.0
+    df.loc[df["LipidMolec"] == "SM d18:1_24:1", "concentration[s5]"] = 0.0
+    return df
+
+
 def top_n_by_mean_without_bqc(df: pd.DataFrame, n: int = 5) -> pd.Series:
     """The n most abundant lipids by mean over the biological samples."""
     cols = [c for c in _conc_cols(df) if c not in BQC_COLUMNS]

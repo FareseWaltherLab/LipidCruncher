@@ -5,6 +5,7 @@ silently passes everything is worse than no eval at all, so each one is
 checked against both a good turn and the specific bad turn it exists to
 catch — using the real failures observed in preview testing.
 """
+import inspect
 from pathlib import Path
 
 import pandas as pd
@@ -14,7 +15,10 @@ from app.models.experiment import ExperimentConfig
 from app.services.ai_chat.data_transformer import DataTransformerService
 from app.workflows.pipeline_api import PipelineAPI
 from tests.evals import cases as C
+from tests.evals.cases import THREE
+from tests.evals.datasets import load_dataset
 from tests.evals import reference_analysis as ref
+from tests.evals.scorers import score_figure, score_pipeline_lc
 from tests.evals.scorers import (
     score_case,
     score_pipeline_parity,
@@ -495,3 +499,125 @@ def test_pg_correlation_reference_counts_the_planted_inverse_pairs():
     df = ref.load_pg_correlation()
     assert df.shape == (872, 23)
     assert ref.pg_partner_pairs(df, below=-0.85) == 30 * 100
+
+
+# ---- Pipeline analysis families (2026-12-08) -------------------------------
+
+# lc methods that are not analyses of their own: introspection, a copy, and
+# helpers that draw what another call returned.
+_NOT_ANALYSES = {
+    "with_dataframe", "conditions", "condition_colors", "samples_for",
+    "available_classes", "combine_pies", "colored_bars",
+}
+_ANALYSES = sorted(
+    name for name, member in vars(PipelineAPI).items()
+    if callable(member) and not name.startswith("_") and name not in _NOT_ANALYSES
+)
+_PIPELINE_CASES = [c for c in C.CASES if c.pipeline_table or c.pipeline_figure]
+
+
+def _lc(case):
+    df, experiment = load_dataset(case.dataset)
+    bqc = "BQC" if case.dataset == C.CANONICAL_BQC else None
+    return PipelineAPI(df, experiment, bqc)
+
+
+def test_case_ids_are_unique():
+    ids = [c.id for c in C.CASES]
+    assert len(ids) == len(set(ids))
+
+
+@pytest.mark.parametrize("name", _ANALYSES)
+def test_every_lc_analysis_has_its_eval_family(name):
+    """A new lc analysis needs eval cases before the AI may route to it
+    unchecked: as its page does it, in everyday words, and with a setting
+    changed when it has any, all graded against the pipeline."""
+    cases = [c for c in C.CASES if c.family == name]
+    params = inspect.signature(getattr(PipelineAPI, name)).parameters.values()
+    has_options = any(p.default is not inspect.Parameter.empty for p in params)
+    needed = {"default", "plain"} | ({"option"} if has_options else set())
+    assert needed <= {c.variant for c in cases}, (
+        f"lc.{name} lacks eval cases: {sorted(needed - {c.variant for c in cases})}"
+    )
+    assert all(
+        c.pipeline_table or c.pipeline_figure or c.pipeline_answer
+        or c.pipeline_number for c in cases
+    ), f"an lc.{name} case is not graded against the pipeline"
+
+
+def test_families_name_real_analyses():
+    assert {c.family for c in C.CASES if c.family} <= set(_ANALYSES)
+
+
+@pytest.mark.parametrize("case", _PIPELINE_CASES, ids=lambda c: c.id)
+def test_the_pipeline_answer_runs_and_grades_itself(case):
+    """Each case's expected answer computes on its data (no lipid or class
+    name that is not there), and passes its own grading."""
+    lc = _lc(case)
+    figure = case.pipeline_figure(lc) if case.pipeline_figure else None
+    if isinstance(figure, tuple):  # either of two right answers
+        figure = figure[0]
+    table = None
+    if case.pipeline_table:
+        expected = case.pipeline_table(lc)
+        assert len(expected), "the pipeline's answer is empty"
+        table = expected.rename("value").rename_axis("key").reset_index()
+    assert score_pipeline_lc(case, _lc(case), result_df=table, figure=figure) == []
+
+
+class TestScoreFigure:
+    """The figure grader catches what routing alone does not."""
+
+    @pytest.fixture(scope="class")
+    def lc(self):
+        return _lc(C.by_id("volcano_plot"))
+
+    def test_other_classes_fail(self, lc):
+        expected = lc.volcano("WT", "KO").figure
+        failures = score_figure(expected, lc.volcano("WT", "KO", classes=["PC"]).figure)
+        assert any("values the pipeline's figure plots are missing" in f
+                   for f in failures)
+
+    def test_extra_data_fails(self, lc):
+        expected = lc.volcano("WT", "KO", classes=["PC"]).figure
+        failures = score_figure(expected, lc.volcano("WT", "KO").figure)
+        assert any("values the pipeline's does not" in f for f in failures)
+
+    def test_another_scale_fails(self, lc):
+        expected = lc.bar_chart().figure
+        assert score_figure(expected, lc.bar_chart(scale="log10").figure)
+
+    def test_other_thresholds_fail(self, lc):
+        expected = lc.volcano("WT", "KO").figure
+        failures = score_figure(expected, lc.volcano("WT", "KO", p_threshold=0.01).figure)
+        assert any("lines and brackets differ" in f for f in failures)
+
+    def test_another_post_hoc_test_fails(self):
+        lc = _lc(C.by_id("panels_dunnett"))
+        lipids = ["PE 18:0_20:4", "PC 16:0_18:1"]
+        tukey = lc.lipid_panels(lipids, conditions=THREE).figure
+        dunnett = lc.lipid_panels(lipids, conditions=THREE, posthoc="dunnett",
+                                  control="WT").figure
+        # Tukey brackets every pair, Dunnett only the pairs with WT.
+        assert any("lines and brackets differ" in f for f in score_figure(dunnett, tukey))
+        assert score_figure(tukey, dunnett)
+
+    def test_a_redrawn_figure_of_the_same_numbers_passes(self):
+        """Redrawn from lc's data (other titles, no panel labels): what
+        chain_length_tg_only's turn did on 2026-12-08."""
+        import plotly.graph_objects as go
+        lc = _lc(C.by_id("chain_length_tg_only"))
+        expected = lc.chain_length(conditions=["WT", "KO"], classes=["TG"]).figure
+        redrawn = go.Figure(data=list(expected.data))
+        redrawn.update_layout(title="TG chains, my way")
+        assert score_figure(expected, redrawn) == []
+
+    def test_restyled_figure_passes(self, lc):
+        expected = lc.volcano("WT", "KO").figure
+        restyled = lc.volcano("WT", "KO").figure
+        restyled.update_layout(title="My volcano", template="plotly_white")
+        restyled.update_traces(marker_size=12)
+        assert score_figure(expected, restyled) == []
+
+    def test_no_figure_fails(self, lc):
+        assert score_figure(lc.volcano("WT", "KO").figure, None)

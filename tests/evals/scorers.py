@@ -14,6 +14,12 @@ Scorers, in the order that matters:
 * **pipeline parity** — for a question the main pipeline answers, is the
   answer the pipeline's? Routing makes that likely, but a non-default
   argument or a later filter changes the numbers that reach the user.
+* **pipeline figure** — for a figure the main pipeline draws, does the
+  turn's figure plot the pipeline's numbers, no others, with its threshold
+  lines, brackets and significance stars? Calling the right ``lc`` helper
+  is not enough: another class, condition, scale or test changes them.
+  Titles and captions may differ: a figure redrawn from ``lc``'s data, or
+  restyled, still shows the pipeline's result.
 * **transform** — did a Transform to Generic request give exactly the
   rows it asked for, with every value still on its own lipid?
 
@@ -21,7 +27,7 @@ Each returns a list of human-readable failure strings; empty means pass.
 """
 import math
 import re
-from typing import Any, List, Optional
+from typing import Any, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
@@ -230,7 +236,129 @@ def score_pipeline_parity(
 
     if case.pipeline_answer is None:
         return failures
-    expected = case.pipeline_answer(df)
+    return failures + _score_table(case.pipeline_answer(df), result_df)
+
+
+def score_pipeline_lc(case, lc, *, result_df: Any = None, figure: Any = None) -> List[str]:
+    """Check the turn gave what the pipeline gives for this question.
+
+    ``lc`` is a ``PipelineAPI`` over the case's data and experiment, as the
+    turn's own. The case's ``pipeline_table`` / ``pipeline_figure`` call it
+    with every main-app setting the question implies spelled out, so a
+    turn that relies on a default that has drifted from the app fails.
+    """
+    failures = []
+    if case.pipeline_table is not None:
+        failures += _score_table(case.pipeline_table(lc), result_df)
+    if case.pipeline_figure is not None:
+        # A question with two right answers gives a tuple of figures.
+        expected = case.pipeline_figure(lc)
+        options = expected if isinstance(expected, tuple) else (expected,)
+        results = [score_figure(e, figure) for e in options]
+        if all(results):
+            failures += min(results, key=len)
+    return failures
+
+
+# Trace attributes that hold plotted values.
+_DATA_ATTRS = ("x", "y", "z", "values", "base", "r", "theta")
+
+
+def _numbers(value, out: set) -> set:
+    """Every finite number in ``value`` (nested arrays included), to 6
+    significant digits; text and booleans are skipped."""
+    if value is None or isinstance(value, (str, bytes, bool, np.bool_, dict)):
+        return out
+    if isinstance(value, (int, float, np.integer, np.floating)):
+        if math.isfinite(float(value)):
+            out.add(f"{float(value):.6g}")
+        return out
+    try:
+        items = iter(value)
+    except TypeError:
+        return out
+    for item in items:
+        _numbers(item, out)
+    return out
+
+
+# Annotations that state significance; titles, axis and panel labels and
+# method captions are left out (a redrawn figure may word them otherwise).
+_SIGNIFICANCE = re.compile(r"\*+|ns")
+
+
+def figure_values(figure) -> Tuple[set, set, set]:
+    """(numbers the traces plot, each shape's type, axes, coordinates and
+    path, each significance star with its x) of a Plotly figure."""
+    data: set = set()
+    for trace in figure.data:
+        for attr in _DATA_ATTRS:
+            _numbers(getattr(trace, attr, None), data)
+        for err in ("error_x", "error_y"):
+            bars = getattr(trace, err, None)
+            if bars is not None:
+                _numbers(getattr(bars, "array", None), data)
+    # Each shape whole, its SVG path included (significance brackets are
+    # paths): brackets between other pairs reuse the same few coordinates,
+    # so a flat set of numbers would not tell them apart.
+    shapes = {
+        tuple(
+            f"{float(v):.6g}" if isinstance(v, (int, float)) else str(v)
+            for v in (shape.type, shape.xref, shape.yref, shape.x0, shape.x1,
+                      shape.y0, shape.y1, shape.path)
+        )
+        for shape in figure.layout.shapes or ()
+    }
+    # A star with its x: the middle of the pair it marks.
+    texts = {
+        (a.text.strip(), f"{a.x:.6g}" if isinstance(a.x, (int, float)) else str(a.x))
+        for a in figure.layout.annotations or ()
+        if a.text and _SIGNIFICANCE.fullmatch(a.text.strip())
+    }
+    return data, shapes, texts
+
+
+def score_figure(expected, figure: Any) -> List[str]:
+    """Check ``figure`` plots exactly the numbers of the pipeline's
+    ``expected`` figure, and has its shapes (threshold lines, brackets)
+    and significance stars — styling, titles and trace order may differ."""
+    if figure is None:
+        return ["no figure to compare with the pipeline's"]
+    want, want_shapes, want_texts = figure_values(expected)
+    got, got_shapes, got_texts = figure_values(figure)
+    failures = []
+    if want - got:
+        example = sorted(want - got)[0]
+        failures.append(
+            f"{len(want - got)} of the {len(want)} values the pipeline's figure "
+            f"plots are missing (e.g. {example})"
+        )
+    if got - want:
+        example = sorted(got - want)[0]
+        failures.append(
+            f"the figure plots {len(got - want)} values the pipeline's does "
+            f"not (e.g. {example}): other data, scale or settings"
+        )
+    if want_shapes != got_shapes:
+        failures.append(
+            f"the lines and brackets differ from the pipeline's figure "
+            f"({len(want_shapes - got_shapes)} positions missing, "
+            f"{len(got_shapes - want_shapes)} extra): thresholds or "
+            f"significance pairs differ"
+        )
+    if want_texts - got_texts:
+        example = sorted(want_texts - got_texts)[0][0]
+        failures.append(
+            f"{len(want_texts - got_texts)} of the pipeline's significance "
+            f"labels are missing (e.g. {example!r})"
+        )
+    return failures
+
+
+def _score_table(expected: pd.Series, result_df: Any) -> List[str]:
+    """Check ``result_df`` lists exactly ``expected``'s keys with a column
+    holding its values."""
+    failures: List[str] = []
     want = set(map(str, expected.index))
     if result_df is None:
         return failures + ["no table to compare with the pipeline's answer"]
@@ -326,8 +454,11 @@ def score_case(
     error: Optional[str] = None,
     df: Optional[pd.DataFrame] = None,
     transformation: Any = None,
+    lc: Any = None,
 ) -> List[str]:
-    """Run every scorer for one case. Empty list means the case passed."""
+    """Run every scorer for one case. Empty list means the case passed.
+    ``lc``: a PipelineAPI over the case's data, for its pipeline_table /
+    pipeline_figure."""
     failures = (
         score_routing(code, case)
         + score_usability(
@@ -338,4 +469,6 @@ def score_case(
     if df is not None:
         failures += score_pipeline_parity(case, df, answer, result_df=result_df)
         failures += score_transform(case, df, transformation)
+    if lc is not None:
+        failures += score_pipeline_lc(case, lc, result_df=result_df, figure=figure)
     return failures
