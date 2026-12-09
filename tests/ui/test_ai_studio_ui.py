@@ -1016,22 +1016,26 @@ class TestNonStandardUpload:
 
 def ai_columns_script():
     """Full AI Studio page over the data '_test_kind' names: 'wide' (the
-    default; an upload with numeric metadata), 'long' (the Skyline
-    export), 'intensity' (an upload with intensity[*] columns) or 'import'
-    (the same frame imported from the main pipeline, as '_test_source',
-    default 'normalized'). Tabs are stubbed out; only the sidebar matters."""
+    default; numeric metadata, no intensity[*] columns), 'long' (the
+    Skyline export) or 'intensity' (intensity[*] columns). It is an upload,
+    or a pipeline import when '_test_source' names one ('raw',
+    'normalized'). '_test_reimport' clears the data first, so it is stored
+    again under the same file id. Tabs are stubbed out; only the sidebar
+    matters."""
     import streamlit as st
     import pandas as pd
     from app.adapters.streamlit_adapter import StreamlitAdapter
     StreamlitAdapter.initialize_session_state()
 
+    if st.session_state.pop('_test_reimport', False):
+        StreamlitAdapter.clear_studio_data()
     if st.session_state.get('chat_studio_df_original') is None:
         kind = st.session_state.get('_test_kind', 'wide')
         lipids = ['PC 34:1', 'PE 36:2', 'TG 52:2']
         if kind == 'long':
             from tests.conftest import make_skyline_long
             df = make_skyline_long()
-        elif kind in ('intensity', 'import'):
+        elif kind == 'intensity':
             df = pd.DataFrame({
                 'LipidMolec': lipids,
                 'intensity[s1]': [1.0, 2.0, 3.0],
@@ -1046,14 +1050,13 @@ def ai_columns_script():
                 'KO_1': [1.0, 2.0, 3.0],
                 'KO_2': [4.0, 5.0, 6.0],
             })
-        if kind == 'import':
+        source = st.session_state.get('_test_source')
+        if source is not None:
             # As import_studio_pipeline_data leaves it.
             st.session_state.chat_studio_df = df
             st.session_state.chat_studio_df_original = df
             st.session_state.chat_studio_file_id = '_pipeline_import'
-            st.session_state.chat_studio_pipeline_source = (
-                st.session_state.get('_test_source', 'normalized')
-            )
+            st.session_state.chat_studio_pipeline_source = source
         else:
             StreamlitAdapter.store_studio_upload(df, 'upload-1', None)
             # The uploader widget is empty in a test: keep the stored file.
@@ -1162,34 +1165,55 @@ class TestAIReadsTheColumns:
         assert ms.value == ['intensity[s1]', 'intensity[s2]']
         assert 'intensity[s3]' in ms.options
 
-    def test_a_normalized_import_is_not_sent_to_the_ai(self, monkeypatch):
+    @pytest.mark.parametrize("source", ['normalized', 'raw'])
+    def test_an_import_the_pipeline_standardized_keeps_the_rules(
+        self, monkeypatch, source,
+    ):
+        """The user (2026-12-08): the main pipeline already set up an
+        import's columns and experiment, so the rules read it, as before."""
         calls = self._ai_answers(monkeypatch, '{}')
         at = AppTest.from_function(
             ai_columns_script, default_timeout=DEFAULT_TIMEOUT,
         )
-        at.session_state['_test_kind'] = 'import'
+        at.session_state['_test_kind'] = 'intensity'
+        at.session_state['_test_source'] = source
         at.run()
         assert not at.exception
         assert calls == []
         # The rules list its intensity[*] columns for a Yes/No, as before.
         assert any("Auto-detected **3**" in c.value for c in at.sidebar.caption)
 
-    def test_a_raw_import_is_read_too(self, monkeypatch):
-        """The user (2026-12-08): a raw import may still need the AI."""
+    def test_raw_data_the_pipeline_never_standardized_is_read(self, monkeypatch):
+        """No intensity[*] columns: the pipeline could not read the upload
+        (rare), so the Studio reads it like an upload of its own."""
         calls = self._ai_answers(monkeypatch, (
-            '{"layout": "wide", "lipid_column": "LipidMolec", '
-            '"non_sample_columns": []}'
+            '{"layout": "wide", "lipid_column": "feature", '
+            '"non_sample_columns": ["PrecursorMZ", "Peak Rank"]}'
         ))
         at = AppTest.from_function(
             ai_columns_script, default_timeout=DEFAULT_TIMEOUT,
         )
-        at.session_state['_test_kind'] = 'import'
         at.session_state['_test_source'] = 'raw'
         at.run()
         assert not at.exception
         assert len(calls) == 1
         ms = at.sidebar.multiselect(key='studio_sample_cols_select')
-        assert ms.value == ['intensity[s1]', 'intensity[s2]', 'intensity[s3]']
+        assert ms.value == ['KO_1', 'KO_2']
+
+    def test_new_data_is_read_again_under_the_same_file_id(self, monkeypatch):
+        """Every import has the file id '_pipeline_import', so the reading
+        is cleared with the data, not only keyed by the id."""
+        calls = self._ai_answers(monkeypatch, (
+            '{"layout": "wide", "lipid_column": "feature", '
+            '"non_sample_columns": ["PrecursorMZ", "Peak Rank"]}'
+        ))
+        at = AppTest.from_function(
+            ai_columns_script, default_timeout=DEFAULT_TIMEOUT,
+        ).run()
+        at.session_state['_test_reimport'] = True
+        at.run()
+        assert not at.exception
+        assert len(calls) == 2
 
     def test_the_user_can_overrule_a_long_reading(self, monkeypatch):
         """Every reading is the user's to check and change (2026-12-08)."""

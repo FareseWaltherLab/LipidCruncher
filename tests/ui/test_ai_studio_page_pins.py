@@ -254,27 +254,9 @@ class TestPipelineImports:
             s.value.startswith("**Raw data from main pipeline (unfiltered, un-normalized")
             for s in at.success
         )
+        assert _chat_open(at, "Ask Your Data")
         assert _chat_open(at, "Transform to Generic")
         assert at.session_state['chat_studio_pipeline_source'] == 'raw'
-        # Its sample columns may be the AI's reading, which the user checks
-        # before confirming (2026-12-08): the import does not confirm.
-        assert not _chat_open(at, "Ask Your Data")
-        at = _confirm(at)
-        assert _chat_open(at, "Ask Your Data")
-
-    def test_only_a_raw_import_is_read_by_the_ai(self, pipeline, monkeypatch):
-        from app.services.ai_chat.ai_client import AIClientService
-        calls = []
-        monkeypatch.setattr(AIClientService, 'complete', staticmethod(
-            lambda **kwargs: calls.append(kwargs) or "no answer",
-        ))
-        pipeline.import_('Normalized data (from pipeline)')
-        assert calls == []
-        pipeline.import_('Raw uploaded data (from pipeline)')
-        assert len(calls) == 1
-        # A new import is new data, though every import has one file id.
-        pipeline.import_('Raw uploaded data (from pipeline)')
-        assert len(calls) == 2
 
     def test_normalized_import_opens_ask_your_data_not_transform(self, pipeline):
         at = pipeline.import_('Normalized data (from pipeline)')

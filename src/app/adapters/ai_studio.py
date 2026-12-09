@@ -376,10 +376,7 @@ class AIStudioAdapter:
             )
             if pipeline_bqc_label:
                 st.session_state.studio_bqc_label_radio = pipeline_bqc_label
-            # A raw import's sample columns may come from the AI's reading
-            # of it, which the user checks before confirming.
-            if source_key != 'raw':
-                st.session_state.studio_confirm_checkbox = True
+            st.session_state.studio_confirm_checkbox = True
 
     @staticmethod
     def store_studio_experiment(

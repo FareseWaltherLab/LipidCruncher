@@ -198,14 +198,19 @@ class AIChatCalls:
         """The AI's reading of the uploaded file's columns (ColumnRoles),
         or None to fall back to the sidebar's rules.
 
-        Asked for every upload and raw pipeline import, once per file (kept
-        under its file id, a failure too, so no rerun asks again; a new
-        upload or import clears it) and counted as one AI message; when a
-        usage limit refuses it, the rules answer instead. Never for a
-        normalized or QC-filtered import, whose columns the pipeline made.
+        Asked for every upload, once per file (kept under its file id, a
+        failure too, so no rerun asks again; a new upload or import clears
+        it) and counted as one AI message; when a usage limit refuses it,
+        the rules answer instead. A pipeline import is read by the rules,
+        as the main pipeline set up its columns, unless it is raw data the
+        pipeline never standardized (no intensity[*] / concentration[*]
+        columns).
         """
         from ..workflows.ai_studio import AIStudioWorkflow
-        if st.session_state.get('chat_studio_pipeline_source') not in (None, 'raw'):
+        source = st.session_state.get('chat_studio_pipeline_source')
+        if source is not None and (
+            source != 'raw' or AIStudioWorkflow.detected_sample_columns(df)[1]
+        ):
             return None
         file_id = st.session_state.get('chat_studio_file_id')
         cached = st.session_state.get('studio_ai_columns')
