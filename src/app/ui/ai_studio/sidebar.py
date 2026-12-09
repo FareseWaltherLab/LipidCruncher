@@ -320,31 +320,60 @@ def display_studio_sidebar() -> None:
     # import); the rules stand in when it cannot.
     with st.sidebar, st.spinner("The AI is reading your columns..."):
         roles = StreamlitAdapter.studio_column_roles(studio_df)
+    long_reading = None  # (lipid, sample, value column or None)
     if roles is not None:
-        long_column = roles.sample_column if roles.layout == 'long' else None
+        if roles.layout == 'long':
+            long_reading = (roles.lipid_column, roles.sample_column,
+                            roles.value_column)
     else:
         layout = SampleInferenceService.long_layout(studio_df)
-        long_column = layout.sample_column if layout is not None else None
+        if layout is not None:
+            long_reading = (layout.lipid_column, layout.sample_column, None)
 
     # One row per lipid and sample: there are no sample columns to pick
-    # until Transform to Generic has made them. The user may say otherwise.
-    if long_column is not None:
-        st.sidebar.subheader("Sample Columns")
-        st.sidebar.info(
-            f"This file has one row per lipid and sample: its "
-            f"{studio_df[long_column].nunique()} samples are the values of "
-            f"`{long_column}`, not columns. Convert it in "
-            f"**Transform to Generic**, which needs none of these steps, "
-            f"then upload the converted file here or on the main pipeline."
-        )
+    # until it has a column per sample. The user may say otherwise.
+    if long_reading is not None:
+        long_column = long_reading[1]
+        # Each lipid once per sample and one intensity column: converted
+        # here, so the user goes straight on (2026-12-09). Otherwise there
+        # is a choice to make, which Transform to Generic asks about.
+        plain = AIStudioWorkflow.plain_long_columns(studio_df, *long_reading)
+        n_samples = studio_df[long_column].nunique()
+        if plain is not None:
+            st.sidebar.subheader("File Layout")
+            st.sidebar.info(
+                f"This file has one row per lipid and sample: its {n_samples} "
+                f"samples are the values of `{long_column}`, and `{plain[2]}` "
+                f"holds the intensities. LipidCruncher turns it into one "
+                f"column per sample, keeping the values as they are."
+            )
+        else:
+            st.sidebar.subheader("Sample Columns")
+            st.sidebar.info(
+                f"This file has one row per lipid and sample: its "
+                f"{n_samples} samples are the values of "
+                f"`{long_column}`, not columns. Convert it in "
+                f"**Transform to Generic**, which needs none of these steps, "
+                f"then upload the converted file here or on the main pipeline."
+            )
         if roles is not None:
             st.sidebar.caption(f"Suggested by the AI: {safe_markdown(roles.reason)}")
-        if st.sidebar.radio(
+        is_long = st.sidebar.radio(
             "Is this right?", ["Yes", "No, my samples are columns"],
             key='studio_long_layout_radio',
-        ) == "Yes":
+        ) == "Yes"
+        if is_long and plain is None:
             return
-        roles = None  # the reading was wrong: pick the columns by the rules
+        if is_long:
+            studio_df = AIStudioWorkflow.wide_from_long(studio_df, *plain)
+            st.sidebar.download_button(
+                "Download it with one column per sample (for the main pipeline)",
+                data=studio_df.to_csv(index=False).encode("utf-8"),
+                file_name="one_column_per_sample.csv",
+                mime="text/csv",
+                key='studio_download_converted',
+            )
+        roles = None  # pick the columns by the rules
 
     sample_cols_result = _display_sample_columns_sidebar(studio_df, roles)
     if sample_cols_result is None:

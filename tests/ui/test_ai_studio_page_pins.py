@@ -337,6 +337,34 @@ class TestSubsetOfDetectedColumns:
         ]
 
 
+class TestALongUploadGoesStraightOn:
+    """2026-12-09: a long file with one value per lipid and sample is
+    converted in the sidebar, not sent through Transform and re-uploaded."""
+
+    def test_its_samples_are_picked_and_its_values_kept(self, studio):
+        from tests.conftest import make_skyline_long
+        long = make_skyline_long()
+        at = studio.upload('skyline.csv', long.to_csv(index=False).encode())
+        assert at.sidebar.radio(key='studio_long_layout_radio').value == 'Yes'
+        picker = at.sidebar.multiselect(key='studio_sample_cols_select')
+        assert picker.value == list(long['Replicate'].unique())
+        at = _confirm(at)
+        df = at.session_state['chat_studio_df']
+        assert list(df.columns[:2]) == ['LipidMolec', 'ClassKey']
+        assert df.shape == (15, 14)
+        assert df.loc[2, 'intensity[s4]'] == 3004.0  # PC(32:1) in CON_1
+        assert len(at.session_state['chat_studio_experiment'].conditions_list) == 4
+
+    def test_a_lipid_twice_in_a_sample_still_goes_to_transform(self, studio):
+        from tests.conftest import make_skyline_long
+        long = make_skyline_long()
+        repeated = long.to_csv(index=False) + long.head(1).to_csv(index=False, header=False)
+        at = studio.upload('skyline.csv', repeated.encode())
+        assert any("Transform to Generic" in i.value for i in at.sidebar.info)
+        assert not [m for m in at.sidebar.multiselect
+                    if m.key == 'studio_sample_cols_select']
+
+
 class TestAnUploadsLipidColumn:
     """2026-11-22 feedback, "KeyError: 'LipidMolec'": the lipid column
     kept its uploaded name, which `lc` cannot find."""

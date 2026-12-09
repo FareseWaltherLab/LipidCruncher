@@ -93,7 +93,7 @@ AI_STUDIO_KEYS = dict(
         'ai_studio_pipeline_choice', 'studio_sample_family',
         'studio_sample_cols_select', 'studio_conditions_editor',
         'studio_exclude_samples', 'studio_sample_cols_radio',
-        'studio_long_layout_radio',
+        'studio_long_layout_radio', 'studio_download_converted',
         'studio_bqc_radio', 'studio_bqc_label_radio',
         'studio_confirm_checkbox',
         'chat_retry_dq', 'chat_retry_transform',

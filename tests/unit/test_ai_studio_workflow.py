@@ -7,6 +7,7 @@ import pytest
 from app.models.experiment import ExperimentConfig
 from app.services.format_detection import DataFormat
 from app.workflows.ai_studio import AIStudioWorkflow as W
+from tests.conftest import make_skyline_long
 
 SAMPLES = Path(__file__).parents[2] / 'sample_datasets'
 
@@ -194,6 +195,37 @@ class TestTheLipidColumn:
         out, _ = self._apply(df, 'Molecule')
         assert out['LipidMolec'].tolist() == ['x', 'y', 'z']
         assert 'Molecule' in out.columns
+
+
+class TestALongFileConverted:
+    """2026-12-09: a clean long file goes straight to a column per sample in
+    the sidebar, without the Transform round trip."""
+    LONG = make_skyline_long()
+
+    def test_one_value_per_lipid_and_sample_converts(self):
+        assert W.plain_long_columns(self.LONG, 'Molecule', 'Replicate') == (
+            'Molecule', 'Replicate', 'Area',
+        )
+
+    def test_the_values_stay_on_their_lipid_and_sample(self):
+        wide = W.wide_from_long(self.LONG, 'Molecule', 'Replicate', 'Area')
+        assert wide.shape == (15, 13)
+        assert list(wide.columns[:4]) == ['Molecule', 'ATGLi_1', 'ATGLi_2', 'ATGLi_3']
+        assert wide['Molecule'].iloc[0] == 'MG(P-11:0)'
+        # Area = lipid number x 1,000 + replicate number.
+        assert wide.loc[2, 'CON_1'] == 3004.0
+        assert wide.loc[14, 'WAKEUP_3'] == 15012.0
+
+    def test_a_lipid_twice_in_a_sample_is_left_to_transform(self):
+        """Several adducts or transitions: summing or picking is the user's call."""
+        repeated = pd.concat([self.LONG, self.LONG.head(1)])
+        assert W.plain_long_columns(repeated, 'Molecule', 'Replicate') is None
+
+    def test_two_value_columns_are_left_to_transform(self):
+        two = self.LONG.assign(Height=self.LONG['Area'] / 2)
+        assert W.plain_long_columns(two, 'Molecule', 'Replicate') is None
+        # Unless the AI named the intensity column.
+        assert W.plain_long_columns(two, 'Molecule', 'Replicate', 'Area')[2] == 'Area'
 
 
 class TestApplySnapshot:

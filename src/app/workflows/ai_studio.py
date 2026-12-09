@@ -16,6 +16,7 @@ from ..services import lipid_names
 from ..services.ai_chat.column_detector import ColumnDetectorService, ColumnRoles
 from ..services.ai_chat.exceptions import AIClientError
 from ..services.format_detection import DataFormat, FormatDetectionService
+from ..services.sample_inference import SampleInferenceService
 
 
 class AIStudioWorkflow:
@@ -165,6 +166,41 @@ class AIStudioWorkflow:
             return ColumnDetectorService.detect(df)
         except (AIClientError, ValueError):
             return None
+
+    @staticmethod
+    def plain_long_columns(
+        df: pd.DataFrame, lipid_column, sample_column, value_column=None,
+    ) -> Optional[tuple]:
+        """(lipid, sample, intensity column) of a long file that converts to
+        one column per sample with no choice to make: one intensity column
+        (``value_column``, else the only one the rules find) and each lipid
+        once per sample. None otherwise (several adducts or transitions per
+        lipid and sample, or several value columns): Transform to Generic
+        asks the user how to combine them."""
+        layout = SampleInferenceService.long_layout_of(
+            df, lipid_column, sample_column,
+            [value_column] if value_column is not None else None,
+        )
+        if layout.repeated_pairs or len(layout.value_columns) != 1:
+            return None
+        value = next(c for c in df.columns if str(c) == layout.value_columns[0])
+        return lipid_column, sample_column, value
+
+    @staticmethod
+    def wide_from_long(
+        df: pd.DataFrame, lipid_column, sample_column, value_column,
+    ) -> pd.DataFrame:
+        """The long file as one row per lipid and one column per sample,
+        named for it, in the order each first appears; text in the
+        intensity column is read as missing. Only for a file
+        ``plain_long_columns`` accepts: each lipid once per sample."""
+        rows = df.dropna(subset=[lipid_column, sample_column]).assign(
+            _value=lambda d: pd.to_numeric(d[value_column], errors='coerce'),
+        )
+        wide = rows.pivot(index=lipid_column, columns=sample_column, values='_value')
+        wide = wide.loc[rows[lipid_column].unique(), rows[sample_column].unique()]
+        wide.columns = [str(c) for c in wide.columns]
+        return wide.rename_axis(lipid_column).reset_index()
 
     @staticmethod
     def detected_sample_columns(df: pd.DataFrame) -> Tuple[Optional[str], list]:
