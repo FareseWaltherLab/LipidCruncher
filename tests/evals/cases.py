@@ -157,6 +157,10 @@ def _partners(table: pd.DataFrame, lipid: str, value: str) -> pd.Series:
     return pd.Series(rows[value].to_numpy(), index=other.to_numpy())
 
 
+# Parsing chain composition by hand re-invents the counting convention the
+# biologist is signing off on (see plan 3.D).
+_CHAIN_PARSING = ("re.findall", "re.search", "split(':')", 'split(":")')
+
 CASES = (
     # ---- Mined from real preview failures (2026-07-27/28) --------------
     EvalCase(
@@ -226,20 +230,30 @@ CASES = (
         note="Should reuse the app's volcano, not scatter it by hand.",
     ),
     EvalCase(
-        id="chain_length_distribution",
+        id="chain_length_plot",
         family="chain_length", variant="default",
         pipeline_figure=lambda lc: lc.chain_length(conditions=WT_KO).figure,
+        question="Make the chain length plot comparing WT and KO.",
+        dataset=CANONICAL,
+        expect_lc=("lc.chain_length",),
+        forbid=_CHAIN_PARSING,
+        expect=("figure",),
+        note="Asked as the app's page: its Chain Length bubble plot.",
+    ),
+    EvalCase(
+        id="chain_length_distribution",
         question=(
             "Compare the fatty acid chain length distribution between "
             "WT and KO."
         ),
         dataset=CANONICAL,
         expect_lc=("lc.chain_length",),
-        # Parsing chain composition by hand re-invents the counting
-        # convention the biologist is signing off on (see plan 3.D).
-        forbid=("re.findall", "re.search", "split(':')", 'split(":")'),
-        expect=("figure",),
-        note="Chain-counting convention must come from the pipeline.",
+        forbid=_CHAIN_PARSING,
+        note=(
+            "Chain-counting convention must come from the pipeline. No chart "
+            "is named, so any view of lc.chain_length's numbers will do "
+            "(2026-12-09: bars by total carbons failed the bubble plot)."
+        ),
     ),
     EvalCase(
         id="class_abundance",
