@@ -216,6 +216,13 @@ class TestALongFileConverted:
         assert wide.loc[2, 'CON_1'] == 3004.0
         assert wide.loc[14, 'WAKEUP_3'] == 15012.0
 
+    def test_the_download_reads_in_the_main_pipeline_as_generic(self):
+        """The sidebar offers it for the main pipeline's Generic format."""
+        from tests.evals.scorers import generic_read
+        read = generic_read(W.wide_from_long(self.LONG, 'Molecule', 'Replicate', 'Area'))
+        assert read.shape == (15, 14)
+        assert read.loc[read['LipidMolec'] == 'PC 32:1', 'intensity[s4]'].item() == 3004.0
+
     def test_a_lipid_twice_in_a_sample_is_left_to_transform(self):
         """Several adducts or transitions: summing or picking is the user's call."""
         repeated = pd.concat([self.LONG, self.LONG.head(1)])

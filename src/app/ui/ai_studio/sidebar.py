@@ -367,11 +367,16 @@ def display_studio_sidebar() -> None:
         if is_long:
             studio_df = AIStudioWorkflow.wide_from_long(studio_df, *plain)
             st.sidebar.download_button(
-                "Download it with one column per sample (for the main pipeline)",
+                "Download as a Generic file",
                 data=studio_df.to_csv(index=False).encode("utf-8"),
-                file_name="one_column_per_sample.csv",
+                file_name="generic_format.csv",
                 mime="text/csv",
                 key='studio_download_converted',
+            )
+            st.sidebar.caption(
+                "Not needed here: the AI Studio already uses it. For the main "
+                "pipeline, upload it there with the format set to **Generic** "
+                "and assign the conditions again."
             )
         roles = None  # pick the columns by the rules
 
