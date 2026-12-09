@@ -327,7 +327,7 @@ def display_studio_sidebar() -> None:
         long_column = layout.sample_column if layout is not None else None
 
     # One row per lipid and sample: there are no sample columns to pick
-    # until Transform to Generic has made them.
+    # until Transform to Generic has made them. The user may say otherwise.
     if long_column is not None:
         st.sidebar.subheader("Sample Columns")
         st.sidebar.info(
@@ -339,7 +339,12 @@ def display_studio_sidebar() -> None:
         )
         if roles is not None:
             st.sidebar.caption(f"Suggested by the AI: {safe_markdown(roles.reason)}")
-        return
+        if st.sidebar.radio(
+            "Is this right?", ["Yes", "No, my samples are columns"],
+            key='studio_long_layout_radio',
+        ) == "Yes":
+            return
+        roles = None  # the reading was wrong: pick the columns by the rules
 
     sample_cols_result = _display_sample_columns_sidebar(studio_df, roles)
     if sample_cols_result is None:

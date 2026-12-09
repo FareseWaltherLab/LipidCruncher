@@ -29,8 +29,9 @@ _DATA_USE_NOTICE = (
     "receives your conversation with the AI, including any results the AI's "
     "code computes from your data, and your dataset's column names, types, "
     "number of distinct values per column and first 3 rows (not the whole "
-    "file): once when you upload a file, so the AI can suggest which columns "
-    "are samples, and again in the data tabs. Under its "
+    "file): once when you upload a file (or import raw data from the main "
+    "pipeline), so the AI can suggest which columns are samples, and again "
+    "in the data tabs. Under its "
     "API terms, Anthropic does not use this data to train its models and "
     "deletes it within 30 days. To improve the AI Studio, each conversation "
     "is also saved on the LipidCruncher server: your "
@@ -52,10 +53,13 @@ and the conversation so far. The full table stays on the machine running
 LipidCruncher. (Anything the generated code *prints* becomes part of the
 conversation, so it is visible to the AI on later turns.)
 
-When you upload a file, the same schema, with the number of distinct values in
-each column, is sent once more so the AI can suggest which columns hold the
-lipid names and the samples. The sidebar shows its suggestion for you to check;
-if the AI cannot answer, the sidebar guesses from the column names instead.
+When you upload a file or import the main pipeline's raw data, the same
+schema, with the number of distinct values in each column, is sent once more so
+the AI can suggest which columns hold the lipid names and the samples. The
+sidebar shows its suggestion for you to check and change before you confirm; if
+the AI cannot answer, the sidebar guesses from the column names instead.
+Normalized and QC-filtered imports are not sent: the pipeline already knows
+their columns.
 
 **How an answer is produced**
 

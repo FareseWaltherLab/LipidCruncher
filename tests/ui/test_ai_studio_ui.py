@@ -1018,8 +1018,8 @@ def ai_columns_script():
     """Full AI Studio page over the data '_test_kind' names: 'wide' (the
     default; an upload with numeric metadata), 'long' (the Skyline
     export), 'intensity' (an upload with intensity[*] columns) or 'import'
-    (the main pipeline's raw data). Tabs are stubbed out; only the sidebar
-    matters."""
+    (the same frame imported from the main pipeline, as '_test_source',
+    default 'normalized'). Tabs are stubbed out; only the sidebar matters."""
     import streamlit as st
     import pandas as pd
     from app.adapters.streamlit_adapter import StreamlitAdapter
@@ -1051,7 +1051,9 @@ def ai_columns_script():
             st.session_state.chat_studio_df = df
             st.session_state.chat_studio_df_original = df
             st.session_state.chat_studio_file_id = '_pipeline_import'
-            st.session_state.chat_studio_pipeline_source = 'raw'
+            st.session_state.chat_studio_pipeline_source = (
+                st.session_state.get('_test_source', 'normalized')
+            )
         else:
             StreamlitAdapter.store_studio_upload(df, 'upload-1', None)
             # The uploader widget is empty in a test: keep the stored file.
@@ -1160,7 +1162,7 @@ class TestAIReadsTheColumns:
         assert ms.value == ['intensity[s1]', 'intensity[s2]']
         assert 'intensity[s3]' in ms.options
 
-    def test_a_pipeline_import_is_not_sent_to_the_ai(self, monkeypatch):
+    def test_a_normalized_import_is_not_sent_to_the_ai(self, monkeypatch):
         calls = self._ai_answers(monkeypatch, '{}')
         at = AppTest.from_function(
             ai_columns_script, default_timeout=DEFAULT_TIMEOUT,
@@ -1171,3 +1173,38 @@ class TestAIReadsTheColumns:
         assert calls == []
         # The rules list its intensity[*] columns for a Yes/No, as before.
         assert any("Auto-detected **3**" in c.value for c in at.sidebar.caption)
+
+    def test_a_raw_import_is_read_too(self, monkeypatch):
+        """The user (2026-12-08): a raw import may still need the AI."""
+        calls = self._ai_answers(monkeypatch, (
+            '{"layout": "wide", "lipid_column": "LipidMolec", '
+            '"non_sample_columns": []}'
+        ))
+        at = AppTest.from_function(
+            ai_columns_script, default_timeout=DEFAULT_TIMEOUT,
+        )
+        at.session_state['_test_kind'] = 'import'
+        at.session_state['_test_source'] = 'raw'
+        at.run()
+        assert not at.exception
+        assert len(calls) == 1
+        ms = at.sidebar.multiselect(key='studio_sample_cols_select')
+        assert ms.value == ['intensity[s1]', 'intensity[s2]', 'intensity[s3]']
+
+    def test_the_user_can_overrule_a_long_reading(self, monkeypatch):
+        """Every reading is the user's to check and change (2026-12-08)."""
+        self._ai_answers(monkeypatch, (
+            '{"layout": "long", "lipid_column": "feature", '
+            '"sample_column": "KO_1", "value_column": null}'
+        ))
+        at = AppTest.from_function(
+            ai_columns_script, default_timeout=DEFAULT_TIMEOUT,
+        ).run()
+        assert not [m for m in at.sidebar.multiselect
+                    if m.key == 'studio_sample_cols_select']
+        at.sidebar.radio(key='studio_long_layout_radio') \
+            .set_value("No, my samples are columns").run()
+        assert not at.exception
+        # The rules' guess, as with no AI answer.
+        ms = at.sidebar.multiselect(key='studio_sample_cols_select')
+        assert ms.value == ['Peak Rank', 'KO_1', 'KO_2']

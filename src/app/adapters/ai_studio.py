@@ -93,6 +93,7 @@ AI_STUDIO_KEYS = dict(
         'ai_studio_pipeline_choice', 'studio_sample_family',
         'studio_sample_cols_select', 'studio_conditions_editor',
         'studio_exclude_samples', 'studio_sample_cols_radio',
+        'studio_long_layout_radio',
         'studio_bqc_radio', 'studio_bqc_label_radio',
         'studio_confirm_checkbox',
         'chat_retry_dq', 'chat_retry_transform',
@@ -137,6 +138,7 @@ _MAIN_APP_NAV_WIDGET_PREFIXES = (
 # 'studio_conditions' key instead, which navigation does not drop.
 _AI_STUDIO_NAV_WIDGET_KEYS = (
     'studio_sample_cols_radio', 'studio_sample_family',
+    'studio_long_layout_radio',
     'studio_sample_cols_select',
     'studio_bqc_radio', 'studio_bqc_label_radio',
     'studio_exclude_samples', 'studio_confirm_checkbox',
@@ -232,11 +234,14 @@ class AIStudioAdapter:
         st.session_state.chat_studio_sample_columns_original = None
         st.session_state.chat_studio_sample_columns_renamed = None
         st.session_state.studio_applied_snapshot = None
+        # The AI's reading of the old data: every import shares one file id.
+        st.session_state.pop('studio_ai_columns', None)
         # Sidebar widget keys, and the Assign Conditions table's values.
         # Pre-populated values from a pipeline import would otherwise leak into
         # a subsequent fresh upload or different import.
         static_widget_keys = (
             'studio_sample_cols_radio', 'studio_sample_family',
+            'studio_long_layout_radio',
             'studio_sample_cols_select', 'studio_conditions',
             'studio_conditions_editor',
             'studio_bqc_radio', 'studio_bqc_label_radio',
@@ -371,7 +376,10 @@ class AIStudioAdapter:
             )
             if pipeline_bqc_label:
                 st.session_state.studio_bqc_label_radio = pipeline_bqc_label
-            st.session_state.studio_confirm_checkbox = True
+            # A raw import's sample columns may come from the AI's reading
+            # of it, which the user checks before confirming.
+            if source_key != 'raw':
+                st.session_state.studio_confirm_checkbox = True
 
     @staticmethod
     def store_studio_experiment(
