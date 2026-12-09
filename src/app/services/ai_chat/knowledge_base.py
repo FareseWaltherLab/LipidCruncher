@@ -52,7 +52,7 @@ Metabolomics Workbench repository.
 
 After uploading data in any supported format, LipidCruncher automatically:
 - **Standardizes lipid names** to LIPID MAPS shorthand notation (e.g., PC(34:1) → PC 34:1, \
-Cer(d18:1_24:0) → Cer 18:1;O2/24:0)
+Cer(d18:1_24:0) → Cer d18:1/24:0)
 - **Extracts ClassKey** (lipid class) from lipid names
 - **Renames sample columns** to intensity[s1], intensity[s2], etc.
 - **Detects internal standards** via regex patterns (see below)

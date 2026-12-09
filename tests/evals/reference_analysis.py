@@ -169,6 +169,12 @@ def load_excluded_sample() -> pd.DataFrame:
     return df.rename(columns={"concentration[s6]": "concentration[s5]"})
 
 
+def load_single_ko() -> pd.DataFrame:
+    """The canonical dataset with one KO sample left (s4): no test between
+    WT and KO is possible."""
+    return load_canonical().drop(columns=["concentration[s5]", "concentration[s6]"])
+
+
 # ---- Uploads for Transform to Generic, built from the canonical values ---
 
 _SAMPLE_NAMES = ["WT1", "WT2", "WT3", "KO1", "KO2", "KO3"]
@@ -316,6 +322,18 @@ def per_class_totals(df: pd.DataFrame) -> pd.Series:
         .sum(axis=1)
         .sort_values(ascending=False, kind="stable")
     )
+
+
+def class_fold_change(df: pd.DataFrame, control: List[str], experimental: List[str]) -> pd.Series:
+    """Per class: the mean of the experimental samples' class totals over
+    the control's, as a plain ratio (the volcano's fold change, S5.4, at
+    class level; no zeros in the canonical class totals)."""
+    totals = df.groupby("ClassKey")[_conc_cols(df)].sum()
+
+    def mean_of(samples):
+        return totals[[f"concentration[{s}]" for s in samples]].mean(axis=1)
+
+    return mean_of(experimental) / mean_of(control)
 
 
 # ── Statistical (app's documented method — the oracle) ─────────────────────

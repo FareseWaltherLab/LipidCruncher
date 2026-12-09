@@ -80,6 +80,10 @@ def load_dataset(name: str):
         return ref.load_excluded_sample(), ExperimentConfig(
             conditions_list=["WT", "KO"], number_of_samples_list=[3, 2],
         )
+    if name == C.SINGLE_KO:
+        return ref.load_single_ko(), ExperimentConfig(
+            conditions_list=["WT", "KO"], number_of_samples_list=[3, 1],
+        )
     if name in _UPLOADS:
         # Raw, pre-Generic data: the Transform tab needs no experiment.
         return _UPLOADS[name](), None

@@ -18,6 +18,20 @@ def test_regex_examples_keep_their_backslashes():
     assert r'`\(IS\)`' in text
 
 
+def test_name_standardization_examples_are_what_the_app_does():
+    """2026-12-09: the knowledge base said Cer(d18:1_24:0) became
+    Cer 18:1;O2/24:0; the app writes Cer d18:1/24:0."""
+    import re
+
+    from app.services.lipid_names import standardize_lipid_name
+    line = next(t for t in get_app_knowledge().splitlines()
+                if t.startswith("- **Standardizes lipid names**"))
+    pairs = re.findall(r"([A-Za-z]+\([^)]*\)) → ([^,)]+)", line)
+    assert len(pairs) == 2
+    for before, after in pairs:
+        assert standardize_lipid_name(before) == after.strip()
+
+
 def test_lipidsearch_adduct_rule_is_described():
     """M10 (2026-10-22): the app keeps one row per lipid, in its class's
     internal-standard adduct; the LipidCruncher Questions tab must say so,
