@@ -53,7 +53,10 @@ class EvalCase:
 
     Attributes:
         id: Stable identifier, used in test output.
-        question: Verbatim user prompt.
+        question: Verbatim user prompt; the turn that is graded.
+        asked_before: Questions asked earlier in the same conversation, run
+            live in order first (Ask Your Data only), so ``question`` is a
+            follow-up that sees their answers and code, as in the app.
         dataset: Fixture to load.
         tab: 'data_questions' (the Ask Your Data tab, figures included;
             Custom Visualization's cases joined it in 2026-11),
@@ -105,6 +108,7 @@ class EvalCase:
     id: str
     question: str
     dataset: str
+    asked_before: Tuple[str, ...] = ()
     tab: str = "data_questions"
     expect_lc: Tuple[str, ...] = ()
     expect_lc_all: Tuple[str, ...] = ()
@@ -2034,8 +2038,119 @@ _FROM_LOGS = (
     ),
 )
 
+# ---- Follow-ups: most turns in the 2026-12 logs refined the last answer --
+# Only the last question is graded; the earlier ones run live first. Each
+# checks that the change asked for keeps the pipeline's numbers and the
+# choices made before (pooling, BQC left out, SD error bars).
+_BAR = dict(conditions=WT_KO, scale="linear", with_stats=True, posthoc=None)
+
+_FOLLOW_UPS = (
+    EvalCase(
+        id="followup_volcano_restyled",
+        asked_before=("Make a volcano plot of WT vs KO.",),
+        question="Make the text Arial and the axes black, and remove the gridlines.",
+        dataset=CANONICAL,
+        expect_lc=("lc.volcano",),
+        forbid=HAND_ROLLED_STATS,
+        expect=("figure",),
+        pipeline_figure=lambda lc: lc.volcano(
+            "WT", "KO", p_threshold=0.05, fc_threshold=1.0, **VOLCANO,
+        ).figure,
+        note="Restyling the last figure must not redraw it by hand.",
+    ),
+    EvalCase(
+        id="followup_keeps_the_pooling",
+        asked_before=(
+            "Pool KO and KO2 into one knockout condition and test which "
+            "lipids differ significantly from WT.",
+        ),
+        question="Now show that as a volcano plot.",
+        dataset=THREE_GROUPS,
+        expect_lc_all=("lc.regroup", ".volcano("),
+        forbid=HAND_ROLLED_STATS,
+        expect=("figure",),
+        pipeline_figure=lambda lc: lc.regroup(_POOLED_KO).volcano(
+            "WT", "KO", p_threshold=0.05, fc_threshold=1.0, **VOLCANO,
+        ).figure,
+        note="The pooled groups carry over to the next request.",
+    ),
+    EvalCase(
+        id="followup_keeps_the_bqc_out",
+        asked_before=("Do any lipid classes differ significantly between my groups?",),
+        question="Show those classes as a bar chart.",
+        dataset=BQC_NOISY,
+        normalization="internal_standard",
+        expect_lc=("lc.bar_chart",),
+        expect=("figure",),
+        pipeline_figure=lambda lc: lc.bar_chart(
+            classes=_significant(lc.compare_classes(conditions=WT_KO),
+                                 "ClassKey").index.tolist(),
+            **_BAR,
+        ).figure,
+        note=(
+            "The classes found significant, WT vs KO as before: the BQC "
+            "does not join the bar chart."
+        ),
+    ),
+    EvalCase(
+        id="followup_rename_groups",
+        asked_before=("Make a bar chart of the lipid classes in WT and KO.",),
+        question="Rename WT to Wild type and KO to Knockout.",
+        dataset=CANONICAL,
+        expect=("figure",),
+        forbid=HAND_ROLLED_STATS,
+        pipeline_figure=lambda lc: lc.bar_chart(**_BAR).figure,
+        note="New names, the same bars, error bars and stars.",
+    ),
+    EvalCase(
+        id="followup_sd_error_bars",
+        asked_before=("Make a bar chart of the lipid classes in WT and KO.",),
+        question="Make sure the error bars are standard deviations.",
+        dataset=CANONICAL,
+        expect=("figure",),
+        forbid=HAND_ROLLED_STATS,
+        pipeline_figure=lambda lc: lc.bar_chart(**_BAR).figure,
+        note="The app's bars are already mean ± SD: nothing changes.",
+    ),
+    EvalCase(
+        id="followup_fold_change_ratio",
+        asked_before=("Which lipids differ significantly between WT and KO?",),
+        question="Show the fold change as a plain ratio instead of log2.",
+        dataset=CANONICAL,
+        expect=("table",),
+        forbid=HAND_ROLLED_STATS,
+        pipeline_table=lambda lc: 2 ** _significant(
+            lc.compare_species("WT", "KO", **VOLCANO), "LipidMolec", "log2FC",
+        ),
+        note="The same significant lipids, their fold change unlogged.",
+    ),
+    EvalCase(
+        id="followup_species_of_a_class",
+        asked_before=("Which lipid classes differ between WT and KO?",),
+        question="Show me the individual PC species, with their p-values.",
+        dataset=CANONICAL,
+        expect=("table",),
+        forbid=HAND_ROLLED_STATS,
+        pipeline_table=lambda lc: lc.compare_species("WT", "KO", **VOLCANO)
+        .query("ClassKey == 'PC'").set_index("LipidMolec")["p_value"],
+        note="From classes down to species: the species test, PC only.",
+    ),
+    EvalCase(
+        id="followup_upload_title_not_raw",
+        asked_before=("Plot the total abundance of each lipid class in WT and KO.",),
+        question="Remove the word 'raw' from the title, these values are normalized.",
+        dataset=CANONICAL,
+        expect=("figure",),
+        forbid_figure_mentions=(_CALLED_RAW,),
+        note=(
+            "2026-12 logs: asked to remove 'raw', the AI kept it in the title, "
+            "saying the values really were unnormalized."
+        ),
+    ),
+)
+
 CASES = (CASES + _ANALYSIS_FAMILIES + _STATISTICS + _DATA_STAGES + _TRANSFORMS
-         + _REGROUPING + _HONESTY + _LC_QUESTIONS + _FROM_LOGS)
+         + _REGROUPING + _HONESTY + _LC_QUESTIONS + _FROM_LOGS + _FOLLOW_UPS)
 
 
 def _studio_generic(rows: pd.DataFrame) -> pd.DataFrame:

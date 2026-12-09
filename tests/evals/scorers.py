@@ -371,6 +371,17 @@ def score_figure(expected, figure: Any) -> List[str]:
 _UNMARKED = r"\s*(not\b|ns\b|n\.s\.|no change|unchanged|none\b)"
 
 
+def _rounded(values: pd.Series, target: np.ndarray) -> bool:
+    """Whether ``values`` are ``target`` rounded to 2 or more decimals
+    (2026-12-09 eval: a fold change of 0.2047 shown as 0.2). A rounding
+    that turns any value to 0 says too little to count."""
+    for decimals in range(2, 7):
+        rounded = np.round(target, decimals)
+        if (rounded != 0).all() and np.allclose(values, rounded, rtol=1e-9):
+            return True
+    return False
+
+
 def _score_table(expected: pd.Series, result_df: Any) -> List[str]:
     """Check ``result_df`` lists exactly ``expected``'s keys with a column
     holding its values (only the keys, when ``expected`` is an Index)."""
@@ -424,7 +435,9 @@ def _score_table(expected: pd.Series, result_df: Any) -> List[str]:
     for col in rows.columns:
         # Numbers formatted as text ("1.069e-06") count as numbers.
         values = pd.to_numeric(rows[col], errors="coerce")
-        if values.notna().all() and np.allclose(values, target, rtol=0.01):
+        if values.notna().all() and (
+            np.allclose(values, target, rtol=0.01) or _rounded(values, target)
+        ):
             return failures
     first = expected.index[0]
     return failures + [

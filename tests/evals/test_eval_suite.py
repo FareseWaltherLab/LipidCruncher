@@ -109,15 +109,19 @@ def run_case(case: C.EvalCase) -> dict:
                     outcome["error"] = "; ".join(t.validation_errors)
         else:
             session = AIChatWorkflow.start_data_questions_session(df)
-            result = finish(AIChatWorkflow.stream_data_questions_message(
-                user_message=case.question,
-                session=session,
-                source_df=df,
-                experiment=experiment,
-                bqc_label=bqc_label,
-                normalization=case.normalization,
-                raw_import=case.raw_import,
-            ))
+            # Earlier turns first, as the user asked them; only the last
+            # is graded, and it sees their answers and code.
+            for question in (*case.asked_before, case.question):
+                result = finish(AIChatWorkflow.stream_data_questions_message(
+                    user_message=question,
+                    session=session,
+                    source_df=df,
+                    experiment=experiment,
+                    bqc_label=bqc_label,
+                    normalization=case.normalization,
+                    raw_import=case.raw_import,
+                ))
+                session = result.session
             outcome["answer"] = result.assistant_message
             outcome["code"] = result.code or ""
             outcome["result_df"] = result.result_df
@@ -167,7 +171,8 @@ def test_eval_case(case, run):
     if failures:
         pytest.fail(
             f"\n{case.id} — {case.note}\n"
-            f"\nQuestion: {case.question}\n"
+            + "".join(f"\nAsked before: {q}" for q in case.asked_before)
+            + f"\nQuestion: {case.question}\n"
             + "\nFailures:\n" + "\n".join(f"  - {f}" for f in failures)
             + f"\n\nCode:\n{outcome['code'][:1500]}"
             + f"\n\nAnswer:\n{outcome['answer'][:800]}\n"

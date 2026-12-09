@@ -18,7 +18,7 @@ from tests.evals import cases as C
 from tests.evals.cases import THREE
 from tests.evals.datasets import bqc_label, load_dataset
 from tests.evals import reference_analysis as ref
-from tests.evals.scorers import _score_generic_read, generic_read
+from tests.evals.scorers import _score_generic_read, _score_table, generic_read
 from tests.evals.scorers import score_figure, score_pipeline_lc
 from tests.evals.scorers import (
     score_case,
@@ -838,3 +838,21 @@ def test_every_lipid_with_a_text_significance_column_passes():
     # Every row marked as a change is a different answer.
     table = table.assign(Direction=np.where(res["log2FC"] > 0, "Up", "Down"))
     assert score_pipeline_lc(case, lc, result_df=table)
+
+
+def test_earlier_questions_are_asked_only_on_ask_your_data():
+    """The harness replays earlier turns on that tab only."""
+    assert all(c.tab == "data_questions" for c in C.CASES if c.asked_before)
+
+
+def test_values_rounded_for_display_match():
+    """2026-12-09 eval: fold changes rounded to 2 decimals (0.2047 shown
+    as 0.2) failed the 1% tolerance."""
+    expected = pd.Series([3.9597, 0.2047, 5.8312], index=["a", "b", "c"])
+    shown = pd.DataFrame({"Lipid": ["a", "b", "c"], "FC": [3.96, 0.2, 5.83]})
+    assert _score_table(expected, shown) == []
+    wrong = shown.assign(FC=[3.96, 0.3, 5.83])
+    assert _score_table(expected, wrong)
+    # p-values rounded to nothing say nothing.
+    p = pd.Series([1e-5, 3e-4], index=["a", "b"])
+    assert _score_table(p, pd.DataFrame({"Lipid": ["a", "b"], "p": [0.0, 0.0]}))
