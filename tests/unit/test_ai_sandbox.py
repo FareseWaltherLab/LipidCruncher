@@ -337,6 +337,30 @@ class TestSafeExecution:
         assert result.success is True, result.error_message
         assert result.stdout.split() == ["Cer", "18:1;O2/24:0", "missing", "done"]
 
+    def test_hasattr_is_available(self, sample_df, default_config):
+        """2026-12-09 full eval (one_lipid_from_the_volcano, panels_plain,
+        panels_bonferroni_posthoc): the AI printed
+        `res.data.to_string() if hasattr(res.data, 'to_string') else ...`
+        and the turn failed with NameError: name 'hasattr' is not defined."""
+        code = (
+            "print(hasattr(df, 'to_string'), hasattr(df, 'no_such_part'))\n"
+        )
+        result = SandboxService.execute(code, sample_df, default_config)
+        assert result.success is True, result.error_message
+        assert result.stdout.split() == ["True", "False"]
+
+    def test_hasattr_only_answers_yes_or_no(self, sample_df, default_config):
+        """It can tell that a blocked part exists, never hand it over:
+        reaching for it is refused as before."""
+        result = SandboxService.execute(
+            "print(hasattr(df, '__class__'))\n", sample_df, default_config,
+        )
+        assert result.success is True, result.error_message
+        assert result.stdout.strip() == "True"
+        for reach in ("x = df.__class__", "x = getattr(df, '__class__')"):
+            with pytest.raises(SandboxError):
+                validate_code(reach)
+
 
 # ---------------------------------------------------------------------------
 # Runtime Error Handling

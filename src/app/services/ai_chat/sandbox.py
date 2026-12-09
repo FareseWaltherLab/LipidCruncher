@@ -232,6 +232,11 @@ _SAFE_BUILTINS: Dict[str, Any] = {
     # `next(gen, None)` picks a first match; the AI writes it unprompted.
     "next": next,
     "iter": iter,
+    # `x if hasattr(res, 'data') else ...`: the AI checks a result's parts
+    # unprompted (2026-12-09 eval: three turns failed with NameError). It
+    # only answers True/False; `getattr`, which returns the part, stays
+    # blocked, and so does every dunder attribute access.
+    "hasattr": hasattr,
     # Exceptions to catch, e.g. a fallback when an `lc` helper refuses the
     # data. Without `Exception`, `except Exception:` itself raised NameError.
     "Exception": Exception,
