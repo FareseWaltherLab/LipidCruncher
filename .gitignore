@@ -22,6 +22,8 @@ src/.streamlit/
 
 # Claude Code local state (machine-specific, not shareable)
 .claude/
+# Agent skill links into the virtual environment
+.agents/
 
 # Temporary files and logs
 *.tmp
@@ -35,6 +37,9 @@ src/.streamlit/
 # Documentation working files
 *.docx
 *.doc
+# Slide decks people share with a request (unpublished work): local/feedback/
+*.pptx
+*.ppt
 docs/isotope_tracing_plan.md
 
 # AI Studio interaction logs pulled from CloudWatch (local analysis only)
