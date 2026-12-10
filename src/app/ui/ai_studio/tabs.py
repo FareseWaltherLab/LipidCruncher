@@ -114,5 +114,10 @@ def _transform_tab(studio_df_original, blocked: bool, blocked_tab_msg: str) -> N
     else:
         # No confirm needed: Transform works on the file as
         # uploaded, which may not have sample columns yet (e.g. one
-        # row per lipid and sample).
-        display_transform_chat(studio_df_original)
+        # row per lipid and sample), or on the sidebar's conversion
+        # of such a file, which needs no second one.
+        converted = st.session_state.get('chat_studio_df_converted')
+        if converted is not None:
+            display_transform_chat(converted, converted=True)
+        else:
+            display_transform_chat(studio_df_original)

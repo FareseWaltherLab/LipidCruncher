@@ -830,7 +830,7 @@ def transform_unlock_script():
 
     import app.ui.ai_studio.tabs as tabs
     from app.ui.ai_studio_page import display_ai_studio_page
-    tabs.display_transform_chat = lambda df: st.text("transform_chat_shown")
+    tabs.display_transform_chat = lambda df, **kw: st.text("transform_chat_shown")
     tabs.display_data_questions_chat = lambda df: st.text("dq_chat_shown")
     display_ai_studio_page()
 
@@ -958,7 +958,7 @@ def nonstandard_upload_script():
         st.text(f"dq_s4:{df['intensity[s4]'].iloc[0]}")
 
     tabs.display_data_questions_chat = _record
-    tabs.display_transform_chat = lambda df: st.text("transform_chat_shown")
+    tabs.display_transform_chat = lambda df, **kw: st.text("transform_chat_shown")
     st.sidebar.file_uploader = lambda *args, **kwargs: upload
     try:
         display_ai_studio_page()
@@ -1269,11 +1269,13 @@ class TestAIReadsTheColumns:
         )
         at.session_state['_test_kind'] = 'long'
         at.run()
-        assert at.session_state['chat_transform_diagnostic'].long_layout \
-            .sample_column == 'Replicate'
+        # Converted in the sidebar (2026-12-09): the tab works on that.
+        assert at.session_state['chat_transform_diagnostic'].message \
+            .startswith("The sidebar has already turned your file")
         at.sidebar.radio(key='studio_long_layout_radio') \
             .set_value("No, my samples are columns").run()
         assert not at.exception
         diagnostic = at.session_state['chat_transform_diagnostic']
         assert diagnostic.long_layout is None
+        assert not diagnostic.message.startswith("The sidebar has already")
         assert "one row per lipid and sample" not in diagnostic.message

@@ -48,6 +48,9 @@ class AIStudioState:
     # ExperimentConfig (and so `lc`) generates its sample labels as s1..sN.
     chat_studio_df: Optional[pd.DataFrame] = None
     chat_studio_df_original: Optional[pd.DataFrame] = None
+    # The sidebar's conversion of a file with one row per lipid and sample
+    # to one column per sample, or None: what the Transform tab reads then.
+    chat_studio_df_converted: Optional[pd.DataFrame] = None
     chat_studio_experiment: Optional[Any] = None
     # Tracks where the AI Studio data came from. None for direct upload,
     # 'qc_filtered', 'normalized' or 'raw' for the pipeline imports. Ask
@@ -80,6 +83,7 @@ AI_STUDIO_KEYS = dict(
         'chat_transform_kept_columns',
         'chat_questions_outputs',
         'chat_studio_df', 'chat_studio_df_original', 'chat_studio_experiment',
+        'chat_studio_df_converted',
         'chat_studio_pipeline_source', 'chat_studio_detected_format',
         'chat_studio_sample_columns_original',
         'chat_studio_sample_columns_renamed',
@@ -227,6 +231,7 @@ class AIStudioAdapter:
         """
         st.session_state.chat_studio_df = None
         st.session_state.chat_studio_df_original = None
+        st.session_state.chat_studio_df_converted = None
         st.session_state.chat_studio_file_id = None
         st.session_state.chat_studio_upload_kept = False
         st.session_state.chat_studio_experiment = None

@@ -31,10 +31,12 @@ def render_messages(session, outputs=None) -> None:
 
 
 def render_example_prompts(prompts, key_prefix: str, pending_key: str) -> None:
-    """One button per example prompt; a click sends it as the next turn."""
-    cols = st.columns(len(prompts))
+    """One button per example prompt, two a row so their text fits; a
+    click sends it as the next turn."""
     for i, prompt in enumerate(prompts):
-        with cols[i]:
+        if i % 2 == 0:
+            cols = st.columns(2)
+        with cols[i % 2]:
             if st.button(
                 prompt,
                 key=f"{key_prefix}_example_{i}",
@@ -133,7 +135,7 @@ def run_code_turn(
     st.rerun()
 
 
-def display_transform_chat(source_df) -> None:
+def display_transform_chat(source_df, converted: bool = False) -> None:
     """Display the Transform to Generic tab's chat.
 
     Creates a new transform session if one doesn't exist, then delegates
@@ -141,6 +143,8 @@ def display_transform_chat(source_df) -> None:
 
     Args:
         source_df: The user's uploaded DataFrame (pre-standardization).
+        converted: ``source_df`` is the sidebar's conversion of a file with
+            one row per lipid and sample, not the file as uploaded.
     """
     from app.workflows.ai_chat import AIChatWorkflow
     from app.workflows.ai_studio import AIStudioWorkflow
@@ -149,8 +153,11 @@ def display_transform_chat(source_df) -> None:
     # The opening message follows the sidebar's reading of the columns;
     # until the user writes, a changed reading (an overruled long layout)
     # rebuilds it.
-    roles, long_overruled = StreamlitAdapter.studio_transform_reading(source_df)
-    basis = (roles, long_overruled)
+    roles, long_overruled = (
+        (None, False) if converted
+        else StreamlitAdapter.studio_transform_reading(source_df)
+    )
+    basis = (roles, long_overruled, converted)
     session = st.session_state.get('chat_transform_session')
     if session is None or (
         not session.messages
@@ -166,6 +173,7 @@ def display_transform_chat(source_df) -> None:
             ),
             roles=roles,
             long_overruled=long_overruled,
+            converted=converted,
         )
         st.session_state.chat_transform_diagnostic = diagnostic
         st.session_state.chat_transform_session = session

@@ -78,6 +78,22 @@ _RAW_IMPORT_MESSAGE = (
 )
 
 
+# What this tab still does for data that needs no conversion.
+_CLEANING_OFFER = (
+    "\n\nTo clean it first, ask here: for example, find lipids listed more "
+    "than once or values that aren't numbers, or keep only some classes "
+    "or samples."
+)
+
+
+# The sidebar turned a file with one row per lipid and sample into one
+# column per sample; this tab works on that table.
+_CONVERTED_MESSAGE = (
+    "The sidebar has already turned your file into **Generic** format, one "
+    "column per sample, and offers it for download there." + _CLEANING_OFFER
+)
+
+
 _RAW_IMPORT_NOTE = (
     "\n\n## Important context for this dataset\n"
     "This data was imported from the LipidCruncher main "
@@ -208,7 +224,7 @@ class TransformWorkflow:
                 message=(
                     f"Your data is already in **{detected.value}** format. "
                     f"No transformation needed — upload it directly to "
-                    f"LipidCruncher using the main pipeline."
+                    f"LipidCruncher using the main pipeline.{_CLEANING_OFFER}"
                 ),
             )
 
@@ -331,6 +347,7 @@ class TransformWorkflow:
         raw_pipeline_import: bool = False,
         roles: Optional[ColumnRoles] = None,
         long_overruled: bool = False,
+        converted: bool = False,
     ) -> Tuple[FormatDiagnosticResult, ChatSession]:
         """Diagnose the data and open the Transform tab's conversation.
 
@@ -343,7 +360,9 @@ class TransformWorkflow:
         framed as preprocessing before a conversion.
 
         ``roles`` and ``long_overruled`` are the sidebar's reading of the
-        columns (see ``diagnose_format``), so the two agree.
+        columns (see ``diagnose_format``), so the two agree. ``converted``:
+        ``source_df`` is the sidebar's conversion of a file with one row per
+        lipid and sample, which the opening message says.
 
         Returns:
             ``(diagnostic, session)``.
@@ -351,6 +370,8 @@ class TransformWorkflow:
         diagnostic = TransformWorkflow.diagnose_format(
             source_df, roles, long_overruled,
         )
+        if converted and diagnostic.is_supported:
+            diagnostic = replace(diagnostic, message=_CONVERTED_MESSAGE)
         if raw_pipeline_import:
             diagnostic = replace(
                 diagnostic,

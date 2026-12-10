@@ -26,6 +26,14 @@ _EXAMPLE_PROMPTS = [
     "Filter out low-quality rows, then transform",
 ]
 
+# For data already in a format LipidCruncher reads: cleaning, not converting.
+_CLEANING_PROMPTS = [
+    "Which lipids appear more than once?",
+    "Which values aren't numbers?",
+    "Which classes can I keep or drop?",
+    "Remove lipids with no values in any sample",
+]
+
 
 _ABOUT_TAB = """
 **What this tab does** — converts a dataset LipidCruncher can't read directly
@@ -105,12 +113,13 @@ def render_transform_chat(source_df) -> None:
     # preview — sits together; tiles come after as next-step prompts).
     _render_transform_preview()
 
-    # Example prompts (only for formats that need transforming)
+    # Example prompts: converting, or cleaning data that needs no converting.
     diagnostic = st.session_state.get('chat_transform_diagnostic')
-    if not diagnostic or not diagnostic.is_supported:
-        render_example_prompts(
-            _EXAMPLE_PROMPTS, "tf", "chat_pending_prompt_transform",
-        )
+    render_example_prompts(
+        _CLEANING_PROMPTS if diagnostic and diagnostic.is_supported
+        else _EXAMPLE_PROMPTS,
+        "tf", "chat_pending_prompt_transform",
+    )
     if usage_refused():
         return
 

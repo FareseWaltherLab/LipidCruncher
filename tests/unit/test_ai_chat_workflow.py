@@ -702,3 +702,19 @@ class TestTheModelIsToldWhatTheValuesAre:
         assert "did not normalize" not in question
         assert "never call them raw" in question
 
+
+
+def test_data_that_needs_no_converting_is_offered_cleaning():
+    """2026-12-10: the Transform tab offers to clean data LipidCruncher
+    already reads, and says when the sidebar converted the upload."""
+    wide = pd.DataFrame({"Molecule": ["PC 34:1", "TG 52:2"],
+                         "WT_1": [1.0, 2.0], "KO_1": [3.0, 4.0]})
+    diagnostic, _ = AIChatWorkflow.start_transform_chat(wide)
+    assert diagnostic.is_supported
+    assert "No transformation needed" in diagnostic.message
+    assert "To clean it first, ask here" in diagnostic.message
+
+    diagnostic, _ = AIChatWorkflow.start_transform_chat(wide, converted=True)
+    assert diagnostic.message.startswith(
+        "The sidebar has already turned your file into **Generic** format")
+    assert "To clean it first, ask here" in diagnostic.message

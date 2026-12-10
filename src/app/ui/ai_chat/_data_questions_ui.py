@@ -19,13 +19,29 @@ from .chat_panel import (
     usage_refused,
 )
 
-# Example prompts for this tab
+# Example prompts for this tab, when there are not two conditions to compare.
 _EXAMPLE_PROMPTS = [
     "Describe my dataset",
     "How many species per class?",
     "Are there missing values?",
     "Plot the top 15 most abundant lipids",
 ]
+
+
+def _example_prompts(experiment, bqc_label) -> list:
+    """What users mostly ask: comparisons of their first two conditions
+    (the BQC aside), with the app's own analyses."""
+    conditions = [c for c in (experiment.conditions_list if experiment else [])
+                  if c != bqc_label]
+    if len(conditions) < 2:
+        return _EXAMPLE_PROMPTS
+    a, b = conditions[:2]
+    return [
+        "Describe my dataset",
+        f"Which lipid classes differ between {a} and {b}?",
+        f"Volcano plot of {a} vs {b}",
+        "Bar chart of lipid classes by condition",
+    ]
 
 
 _ABOUT_TAB = """
@@ -113,7 +129,13 @@ def render_data_questions_chat(source_df) -> None:
 
     render_messages(session, outputs=_render_outputs)
 
-    render_example_prompts(_EXAMPLE_PROMPTS, "dq", "chat_pending_prompt_dq")
+    render_example_prompts(
+        _example_prompts(
+            st.session_state.get('chat_studio_experiment'),
+            st.session_state.get('chat_studio_bqc_label'),
+        ),
+        "dq", "chat_pending_prompt_dq",
+    )
     if usage_refused():
         return
 

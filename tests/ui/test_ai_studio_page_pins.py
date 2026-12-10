@@ -365,6 +365,58 @@ class TestALongUploadGoesStraightOn:
                     if m.key == 'studio_sample_cols_select']
 
 
+def _suggested(at, label):
+    """The suggested questions a tab offers, as their buttons read."""
+    tab = next(t for t in at.tabs if t.label == label)
+    return [b.label for b in tab.button if b.key and '_example_' in b.key]
+
+
+class TestTheSuggestedQuestions:
+    """2026-12-10: Ask Your Data suggests comparing the user's conditions,
+    and Transform suggests cleaning, not converting, data that needs no
+    conversion."""
+
+    GENERIC = (
+        "Molecule,WT_1,WT_2,KO_1,KO_2\n"
+        "PC 34:1,1,2,3,4\n"
+        "TG 52:2,5,6,7,8\n"
+    ).encode()
+
+    def test_ask_your_data_compares_the_first_two_conditions(self, studio):
+        at = _confirm(studio.upload('generic.csv', self.GENERIC))
+        assert at.session_state['chat_studio_experiment'].conditions_list == ['WT', 'KO']
+        assert _suggested(at, 'Ask Your Data') == [
+            "Describe my dataset",
+            "Which lipid classes differ between WT and KO?",
+            "Volcano plot of WT vs KO",
+            "Bar chart of lipid classes by condition",
+        ]
+
+    def test_a_generic_upload_is_offered_cleaning(self, studio):
+        at = studio.upload('generic.csv', self.GENERIC)
+        suggested = _suggested(at, 'Transform to Generic')
+        assert "Which lipids appear more than once?" in suggested
+        assert "Transform my data to Generic format" not in suggested
+
+    def test_a_long_upload_converted_in_the_sidebar_is_offered_cleaning(self, studio):
+        from tests.conftest import make_skyline_long
+        long = make_skyline_long()
+        at = studio.upload('skyline.csv', long.to_csv(index=False).encode())
+        assert "Which lipids appear more than once?" in _suggested(at, 'Transform to Generic')
+        session = at.session_state['chat_transform_session']
+        assert 'CON_1' in session.schema_context  # the converted table's columns
+        tab = next(t for t in at.tabs if t.label == 'Transform to Generic')
+        assert any("already turned your file into **Generic**" in m.value
+                   for m in tab.markdown)
+
+    def test_a_long_upload_left_to_transform_is_offered_converting(self, studio):
+        from tests.conftest import make_skyline_long
+        long = make_skyline_long()
+        repeated = long.to_csv(index=False) + long.head(1).to_csv(index=False, header=False)
+        at = studio.upload('skyline.csv', repeated.encode())
+        assert "Transform my data to Generic format" in _suggested(at, 'Transform to Generic')
+
+
 class TestAnUploadsLipidColumn:
     """2026-11-22 feedback, "KeyError: 'LipidMolec'": the lipid column
     kept its uploaded name, which `lc` cannot find."""

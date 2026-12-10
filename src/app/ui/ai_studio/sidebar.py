@@ -306,6 +306,8 @@ def display_studio_sidebar() -> None:
         return
 
     st.sidebar.markdown("---")
+    # Set below when a file with one row per lipid and sample is converted.
+    st.session_state.chat_studio_df_converted = None
 
     # Standard formats (LipidSearch, MS-DIAL) belong in the main pipeline,
     # which does grade/score filtering, zero filtering, and normalization
@@ -366,6 +368,7 @@ def display_studio_sidebar() -> None:
             return
         if is_long:
             studio_df = AIStudioWorkflow.wide_from_long(studio_df, *plain)
+            st.session_state.chat_studio_df_converted = studio_df
             st.sidebar.download_button(
                 "Download as a Generic file",
                 data=studio_df.to_csv(index=False).encode("utf-8"),

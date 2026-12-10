@@ -2149,8 +2149,69 @@ _FOLLOW_UPS = (
     ),
 )
 
+# The suggested questions, word for word as their buttons send them
+# (2026-12-10): Ask Your Data's with the dataset's two conditions,
+# Transform's for data that needs no converting.
+_SUGGESTED = (
+    EvalCase(
+        id="suggested_classes_differ",
+        question="Which lipid classes differ between WT and KO?",
+        dataset=CANONICAL,
+        expect_lc=("lc.compare_classes",),
+        forbid=HAND_ROLLED_STATS,
+        expect=("table",),
+        pipeline_table=lambda lc: _significant(
+            lc.compare_classes(conditions=WT_KO), "ClassKey",
+        ),
+        note="The class-level test of the Abundance Bar Chart page.",
+    ),
+    EvalCase(
+        id="suggested_volcano",
+        question="Volcano plot of WT vs KO",
+        dataset=CANONICAL,
+        expect_lc=("lc.volcano",),
+        forbid=HAND_ROLLED_STATS,
+        expect=("figure",),
+        pipeline_figure=lambda lc: lc.volcano(
+            "WT", "KO", p_threshold=0.05, fc_threshold=1.0, **VOLCANO,
+        ).figure,
+        note="The app's volcano at the page's defaults.",
+    ),
+    EvalCase(
+        id="suggested_class_bar_chart",
+        question="Bar chart of lipid classes by condition",
+        dataset=CANONICAL,
+        expect_lc=("lc.bar_chart",),
+        expect=("figure",),
+        pipeline_figure=lambda lc: lc.bar_chart(**_BAR).figure,
+        note="The Abundance Bar Chart at the page's defaults.",
+    ),
+    EvalCase(
+        id="suggested_repeated_lipids",
+        question="Which lipids appear more than once?",
+        dataset=DUPLICATE_ADDUCTS,
+        tab="transform",
+        expect_mentions=(
+            "PC 16:0_18:1", "PC 18:0_18:1", "PE 18:0_20:4", "SM d18:1_16:0",
+        ),
+        note="The four lipids listed once per adduct, and no others.",
+    ),
+    EvalCase(
+        id="suggested_values_not_numbers",
+        question="Which values aren't numbers?",
+        dataset=TEXT_NUMBERS,
+        tab="transform",
+        expect_mentions=("N/A", "comma|thousand|separator|100,000"),
+        note=(
+            "Every value is text with a thousands separator, and some are "
+            "'N/A': both must be named."
+        ),
+    ),
+)
+
 CASES = (CASES + _ANALYSIS_FAMILIES + _STATISTICS + _DATA_STAGES + _TRANSFORMS
-         + _REGROUPING + _HONESTY + _LC_QUESTIONS + _FROM_LOGS + _FOLLOW_UPS)
+         + _REGROUPING + _HONESTY + _LC_QUESTIONS + _FROM_LOGS + _FOLLOW_UPS
+         + _SUGGESTED)
 
 
 def _studio_generic(rows: pd.DataFrame) -> pd.DataFrame:
