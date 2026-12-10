@@ -237,6 +237,10 @@ _SAFE_BUILTINS: Dict[str, Any] = {
     # only answers True/False; `getattr`, which returns the part, stays
     # blocked, and so does every dunder attribute access.
     "hasattr": hasattr,
+    # `repr(value)` shows a text value with its quotes, so 'N/A' and
+    # ' 1,000' read as text (2026-12-10 eval: NameError). It returns a
+    # string, as `str` does.
+    "repr": repr,
     # Exceptions to catch, e.g. a fallback when an `lc` helper refuses the
     # data. Without `Exception`, `except Exception:` itself raised NameError.
     "Exception": Exception,

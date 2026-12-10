@@ -349,6 +349,16 @@ class TestSafeExecution:
         assert result.success is True, result.error_message
         assert result.stdout.split() == ["True", "False"]
 
+    def test_repr_is_available(self, sample_df, default_config):
+        """2026-12-10 eval (suggested_values_not_numbers): the AI listed the
+        cells that are not numbers with `repr(value)` and the turn failed
+        with NameError: name 'repr' is not defined."""
+        result = SandboxService.execute(
+            "print(repr('N/A'))\n", sample_df, default_config,
+        )
+        assert result.success is True, result.error_message
+        assert result.stdout.strip() == "'N/A'"
+
     def test_hasattr_only_answers_yes_or_no(self, sample_df, default_config):
         """It can tell that a blocked part exists, never hand it over:
         reaching for it is refused as before."""
