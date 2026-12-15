@@ -108,10 +108,29 @@ class LCResult:
     ``figure`` is LipidCruncher's own Plotly figure — assign it to ``fig``
     to display it. ``data`` is the frame behind it. ``raw`` is the
     workflow's native result object for anything else it carries.
+    ``stats``, where a helper sets it, is its p-values as a DataFrame.
     """
     figure: Any = None
     data: Any = None
     raw: Any = None
+    stats: Any = None
+
+
+def _panel_stats(summary, conditions: List[str]) -> pd.DataFrame:
+    """The panels' p-values as a table, so AI code reads them without
+    digging into the summary's objects (``getattr`` is blocked there)."""
+    overall = (" vs ".join(conditions) if len(conditions) == 2
+               else "All: " + ", ".join(conditions))
+    rows = []
+    for lipid, r in (summary.results.items() if summary else ()):
+        rows.append((lipid, overall, r.test_name, r.p_value,
+                     r.adjusted_p_value, r.significant))
+        for p in summary.posthoc_results.get(lipid, []):
+            rows.append((lipid, f"{p.group1} vs {p.group2}", p.test_name,
+                         p.p_value, p.adjusted_p_value, p.significant))
+    return pd.DataFrame(rows, columns=[
+        "Lipid", "Comparison", "Test", "p_value", "adj_p_value", "significant",
+    ])
 
 
 class PipelineAPI:
@@ -957,11 +976,13 @@ class PipelineAPI:
 
         Returns:
             LCResult with ``figure``, ``data`` (Lipid, Condition, Sample,
-            Concentration) and ``raw.stat_summary`` (``results`` per lipid,
-            ``posthoc_results`` per lipid: group1, group2, adjusted_p_value).
+            Concentration) and ``stats``: per lipid, the test across the
+            conditions, then each post-hoc pair (Lipid, Comparison, Test,
+            p_value, adj_p_value, significant).
         """
+        conditions = self._bar_chart_conditions(conditions)
         res = self._analysis().run_lipid_panels(
-            self._frame(), self._experiment, self._bar_chart_conditions(conditions),
+            self._frame(), self._experiment, conditions,
             list(lipids), self._panels_config(correction, posthoc, control),
             style=style, palette=self._palette,
         )
@@ -972,7 +993,8 @@ class PipelineAPI:
             if correction or posthoc:
                 note = "Settings changed on request. " + note
             self._note(describe_stats("Lipid panel significance", res.stat_summary, note))
-        return LCResult(res.figure, res.data, res)
+        return LCResult(res.figure, res.data, res,
+                        stats=_panel_stats(res.stat_summary, conditions))
 
     def heatmap(
         self,

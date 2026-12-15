@@ -1064,6 +1064,30 @@ class TestThreeGroupsAndDunnett:
         assert "Dunnett's post-hoc tests against WT" in note
         assert "changed on request" in note
 
+    def test_lipid_panels_give_their_p_values_as_a_table(self, lc3):
+        """AI code dug into raw.stat_summary with getattr, which the sandbox
+        blocks: the panels turn failed (2026-12-15 evals)."""
+        res = lc3.lipid_panels(["PE 18:0_20:4"], posthoc="dunnett", control="WT")
+        summary = res.raw.stat_summary
+        assert list(res.stats["Comparison"]) == [
+            "All: WT, KO, KO2", "WT vs KO", "WT vs KO2"]
+        assert res.stats["p_value"].iloc[0] == summary.results["PE 18:0_20:4"].p_value
+        assert list(res.stats["adj_p_value"].iloc[1:]) == [
+            p.adjusted_p_value for p in summary.posthoc_results["PE 18:0_20:4"]]
+
+    def test_two_condition_panels_name_the_pair(self, lc):
+        res = lc.lipid_panels(["PE 18:0_20:4"])
+        assert list(res.stats["Comparison"]) == ["WT vs KO"]
+
+    def test_panels_stats_read_in_the_sandbox(self, lc3):
+        from app.services.ai_chat.sandbox import SandboxService
+        res = SandboxService.execute(
+            "r = lc.lipid_panels(['PE 18:0_20:4'])\nresult_df = r.stats",
+            lc3._df, lc=lc3,
+        )
+        assert res.success, res.error_message
+        assert len(res.result_df) == 4  # the test across, then 3 Tukey pairs
+
     def test_saturation_takes_a_posthoc(self, lc3):
         res = next(iter(lc3.saturation(posthoc="dunnett", control="KO").values()))
         assert res.raw.stat_summary.test_info["control"] == "KO"

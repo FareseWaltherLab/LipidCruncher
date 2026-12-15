@@ -180,8 +180,9 @@ significance". Two conditions only; `.data` is the lipids' volcano rows (p-value
 app's Individual Lipid Panels page: the same panels for **any number of conditions** (WT,
 KO1, KO2), each lipid tested as the bar chart tests a class, with brackets on the pairs that
 differ. Use it whenever 3+ conditions are in the figure. `.data` has Lipid, Condition,
-Sample, Concentration; the p-values are in `.raw.stat_summary` (`results` per lipid,
-`posthoc_results` per lipid with `group1`, `group2`, `adjusted_p_value`)
+Sample, Concentration; `.stats` is a DataFrame of the p-values (Lipid, Comparison, Test,
+p_value, adj_p_value, significant): per lipid the test across the conditions, then each
+post-hoc pair. Read p-values from `.stats`, not from `.raw`
 - `lc.bar_chart(conditions=None, classes=None, scale='linear', posthoc=None, control=None)`
 — class abundance, with significance annotation
 
@@ -194,7 +195,8 @@ three, pass `posthoc='dunnett', control='WT'` to compare each condition with one
 only (Dunnett's test, Manual mode), or `posthoc='bonferroni'` / `'uncorrected'` when the
 user asks for those
 - `lc.heatmap(conditions=None, classes=None, heatmap_type='regular', n_clusters=3)` —
-`'clustered'` for clustering, `'class_grouped'` for species grouped by class,
+`'clustered'` only when the user asks for clustering or groups of similar lipids (otherwise
+keep the default), `'class_grouped'` for species grouped by class,
 `'class_aggregated'` for class totals (the app's Heatmap page opens on this one)
 - `lc.chain_length(conditions=None, classes=None)` — the app's Chain Length plot: each lipid
 placed once at its **total** carbons and double bonds (summed across its chains), bubble size =
