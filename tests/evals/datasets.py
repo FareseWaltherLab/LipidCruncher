@@ -53,6 +53,14 @@ def load_dataset(name: str):
         return ref.load_canonical_suspect(), ExperimentConfig(
             conditions_list=["WT", "KO"], number_of_samples_list=[3, 3],
         )
+    if name == C.SUSPECT_TOTALS:
+        return ref.load_canonical_totals(), ExperimentConfig(
+            conditions_list=["WT", "KO"], number_of_samples_list=[3, 3],
+        )
+    if name == C.SUSPECT_STANDARDS:
+        return ref.load_canonical_standards(), ExperimentConfig(
+            conditions_list=["WT", "KO"], number_of_samples_list=[3, 3],
+        )
     if name == C.THREE_GROUPS:
         df = ref.load_canonical()
         for ko, new in zip(("s4", "s5", "s6"), ("s7", "s8", "s9")):

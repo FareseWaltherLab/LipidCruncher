@@ -51,6 +51,21 @@ class TestIntrospection:
         assert lc.samples_for("WT") == ["s1", "s2", "s3"]
         assert lc.samples_for("KO") == ["s4", "s5", "s6"]
 
+    def test_internal_standards_follow_the_apps_patterns(self, df, experiment):
+        """The misannotation screen sets these aside; copying the regexes
+        into AI code garbled one of them (2026-12-15 eval)."""
+        extra = pd.DataFrame(
+            [[n, n.split()[0], *[50] * 6] for n in
+             ("PC 15:0_18:1(d7)", "PG 17:0_17:0", "SM d18:1_16:0")],
+            columns=df.columns,
+        )
+        lc = PipelineAPI(pd.concat([df, extra], ignore_index=True), experiment)
+        # d18:1 is a sphingoid base, not a deuterium label; PG 17:0_17:0
+        # carries no marker the app's patterns know.
+        found = lc.internal_standards()
+        assert list(found.columns) == ["LipidMolec", "ClassKey"]
+        assert list(found["LipidMolec"]) == ["PC 15:0_18:1(d7)"]
+
     def test_unknown_condition_lists_valid_names(self, lc):
         with pytest.raises(ValueError, match="Unknown condition"):
             lc.samples_for("nope")
@@ -672,7 +687,8 @@ class TestPlotsReachTheSandbox:
                    "lc.chain_length", "lc.pathway", "lc.saturation",
                    "lc.pie_charts", "lc.combine_pies",
                    "lc.fatty_acid_composition", "lc.lipid_distribution",
-                   "lc.condition_colors", "lc.regroup"):
+                   "lc.condition_colors", "lc.regroup",
+                   "lc.internal_standards"):
             assert fn in prompt, f"{fn} missing from prompt catalog"
 
 

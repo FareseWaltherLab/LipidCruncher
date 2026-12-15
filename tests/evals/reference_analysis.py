@@ -72,6 +72,29 @@ def load_canonical_suspect() -> pd.DataFrame:
     return pd.concat([load_canonical(), extra], ignore_index=True)
 
 
+def _canonical_plus(*names: str, values=(40, 42, 41, 43, 40, 44)) -> pd.DataFrame:
+    extra = pd.DataFrame(
+        [[name, name.split()[0], *values] for name in names],
+        columns=load_canonical().columns,
+    )
+    return pd.concat([load_canonical(), extra], ignore_index=True)
+
+
+def load_canonical_totals() -> pd.DataFrame:
+    """The canonical dataset plus four sum-composition names, which give the
+    carbons of all chains together: read as one chain, each would be far
+    over 26 carbons (2026-10-27 ai-test log: 477 of 872 flagged so)."""
+    return _canonical_plus("TG 52:2", "TG 54:3", "PE 38:4", "PC 36:2")
+
+
+def load_canonical_standards() -> pd.DataFrame:
+    """The canonical dataset plus two internal standards at a constant
+    level: an odd-chain PG that LipidCruncher's name patterns do not catch
+    (flagged as implausible in a 2026-10-27 ai-test log) and a deuterated
+    PC that they do."""
+    return _canonical_plus("PG 17:0_17:0", "PC 15:0_18:1(d7)", values=(50,) * 6)
+
+
 def load_unequal() -> pd.DataFrame:
     """The canonical dataset with unequal groups and non-detects: KO gains
     a 4th sample (s7, 1.05 x s4), DG 18:0_18:1 is zero in two of the three

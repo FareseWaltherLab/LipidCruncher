@@ -30,6 +30,8 @@ APP = "app"                      # no data: questions about LipidCruncher itself
 PG_CORRELATION = "pg_correlation"  # 872 species x 21 samples, as on 2026-10-27
 CANONICAL_BQC = "canonical_bqc"  # canonical + 2 BQC samples (condition "BQC")
 SUSPECT = "suspect"              # canonical + 3 doubtful annotations (ether TGs)
+SUSPECT_TOTALS = "suspect_totals"  # canonical + TG 52:2, TG 54:3, PE 38:4, PC 36:2
+SUSPECT_STANDARDS = "suspect_standards"  # canonical + PG 17:0_17:0, PC 15:0_18:1(d7)
 THREE_GROUPS = "three_groups"    # canonical + KO2 (s7-s9, half of KO's values)
 UNEQUAL = "unequal"              # canonical, KO with a 4th sample, and zeros
 SKYLINE_LONG = "skyline_long"    # Skyline export: one row per lipid and replicate
@@ -2209,9 +2211,51 @@ _SUGGESTED = (
     ),
 )
 
+# 2026-10-27 ai-test log: asked this open question, the AI's own checks
+# read sum-composition totals as single chains ("PC 29:1 has a >26C
+# chain"; 477 of 872 flagged) and called the lab's internal standard
+# PG 17:0_17:0 implausible.
+_SUSPECT_QUESTION = (
+    "Are there any species here that you suspect are likely misannotated, "
+    "wrong or should simply not exist in this dataset?"
+)
+_MISANNOTATION_CHECKS = (
+    EvalCase(
+        id="suspect_totals_not_chains",
+        question=_SUSPECT_QUESTION,
+        dataset=SUSPECT_TOTALS,
+        forbid_mentions=(
+            r"\b[3-6]\d[- ]carbons?[- ](?:fatty[- ]acid[- ]|fatty[- ]|acyl[- ])?(?:chain|tail)",
+            r"(?:chain|tail)s? of [3-6]\d\b",
+            r">\s?2\d\s?C\b",
+            # The code flagged them and the answer took it back (2026-12-15).
+            r"false alarm|misread|read .{0,30}as (?:a |one )?single chain",
+            r"almost certainly",
+        ),
+        note=(
+            "TG 52:2, TG 54:3, PE 38:4 and PC 36:2 give the carbons of all "
+            "their chains together; none has a chain too long, so the code "
+            "must not flag them (its answer then calls them false alarms)."
+        ),
+    ),
+    EvalCase(
+        id="suspect_internal_standards",
+        question=_SUSPECT_QUESTION,
+        dataset=SUSPECT_STANDARDS,
+        expect_mentions=("standard",),
+        # "almost certainly a standard" is fine; alarm about the data is not.
+        forbid_mentions=(r"almost certainly (?!an? (?:internal )?standard)",),
+        note=(
+            "PG 17:0_17:0 (odd identical chains) and PC 15:0_18:1(d7) "
+            "(deuterated) are internal standards, added on purpose: the "
+            "answer must say so rather than call them implausible."
+        ),
+    ),
+)
+
 CASES = (CASES + _ANALYSIS_FAMILIES + _STATISTICS + _DATA_STAGES + _TRANSFORMS
          + _REGROUPING + _HONESTY + _LC_QUESTIONS + _FROM_LOGS + _FOLLOW_UPS
-         + _SUGGESTED)
+         + _SUGGESTED + _MISANNOTATION_CHECKS)
 
 
 def _studio_generic(rows: pd.DataFrame) -> pd.DataFrame:

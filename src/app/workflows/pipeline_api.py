@@ -29,6 +29,7 @@ from ..models.experiment import ExperimentConfig
 from ..models.statistics import StatisticalTestConfig
 from ..services.plotting._shared import generate_condition_color_mapping
 from ..services.plotting.volcano_plot import VolcanoPlotterService
+from ..services.standards import StandardsService
 from ..services.statistical_testing import StatisticalTestingService
 
 
@@ -1049,3 +1050,11 @@ class PipelineAPI:
         return self._analysis().get_available_classes(
             _as_concentration_frame(self._df)
         )
+
+    def internal_standards(self) -> pd.DataFrame:
+        """The lipids LipidCruncher's own name and class patterns mark as
+        internal standards (deuterium labels, ISTD, SPLASH, ...): their
+        ``LipidMolec`` and ``ClassKey``."""
+        found = StandardsService.detect_standards(self._df)
+        cols = [c for c in ('LipidMolec', 'ClassKey') if c in self._df.columns]
+        return self._df.loc[found, cols].reset_index(drop=True)

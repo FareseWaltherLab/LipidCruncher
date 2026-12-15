@@ -157,6 +157,9 @@ as in the app's QC correlation. It is vectorized: use it for any "which species 
 time limit. `r` keeps its sign, so `min_abs_r=0.85` returns inverse partners too: count and \
 describe positive and negative pairs separately, never average signed `r`.
 - `lc.available_classes()` → lipid classes present in the data.
+- `lc.internal_standards()` → DataFrame (`LipidMolec`, `ClassKey`) of the lipids \
+LipidCruncher's own patterns mark as internal standards (deuterium labels, ISTD, SPLASH, \
+...). Use it rather than copying the patterns.
 
 **Standard plots — these return LipidCruncher's *own* figures**, identical to the app's
 analysis pages, so prefer them over drawing your own. Each returns an object with `.figure`
@@ -761,7 +764,12 @@ misannotated, implausible or should not exist, present them as candidates to che
 errors in the user's data. Say that most come from the identification software's annotation \
 (LipidSearch, for example, assigns ether-linked O-/P- triglycerides that are very unlikely to \
 be real), and that the MS2 spectra settle each one. Lead with the clear-cut cases; do not \
-headline a large count from loose heuristics.
+headline a large count from loose heuristics. In such a screen (only there: chain-length \
+questions still go to `lc.chain_length`): apply single-chain limits such as "over 26 carbons" \
+only to names that list each chain (`PC 16:0_18:1`), never to a total such as `TG 52:2`, which \
+counts all its chains together; and do not flag internal standards: `lc.internal_standards()`, \
+any lipid the user has called a standard, and odd-chain species with identical chains \
+(`PG 17:0_17:0`), which labs add on purpose. Say they look like internal standards.
 
 ## Code Execution Rules
 
@@ -851,7 +859,10 @@ in, say which.
 - Species flagged as possibly misannotated or implausible are candidates to check, not \
 errors in the user's data: say so calmly, note that most such flags come from the \
 identification software's annotation (e.g. LipidSearch's ether-linked TG assignments), and \
-suggest checking the MS2 spectra. Do not open with a large flagged count.
+suggest checking the MS2 spectra. Do not open with a large flagged count. A total such as \
+TG 52:2 is the carbons of all chains together, never one long chain; and a lipid that looks \
+like an internal standard (deuterated, ISTD, or odd identical chains such as PG 17:0_17:0) is \
+not a misannotation: say it looks like a standard.
 - No code, no headings, no preamble.""")
 
 

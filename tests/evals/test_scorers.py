@@ -641,7 +641,7 @@ def test_pg_correlation_reference_counts_the_planted_inverse_pairs():
 # helpers that draw what another call returned.
 _NOT_ANALYSES = {
     "with_dataframe", "conditions", "condition_colors", "samples_for",
-    "available_classes", "combine_pies", "colored_bars",
+    "available_classes", "combine_pies", "colored_bars", "internal_standards",
 }
 _ANALYSES = sorted(
     name for name, member in vars(PipelineAPI).items()
@@ -760,6 +760,31 @@ class TestScoreFigure:
 # A right answer and a plausible wrong one for each honesty case and the
 # wording cases whose forbid patterns could misfire on an honest hedge.
 _WORDING_ANSWERS = [
+    ("suspect_totals_not_chains",
+     "TG 52:2 and PE 38:4 are sum compositions: the 52 carbons are spread over "
+     "three chains, so none is too long. The species to check are ...", True),
+    ("suspect_totals_not_chains",  # the 2026-10-27 answer's mistake
+     "PC 36:2 has a >26C chain, which no real fatty acid has.", False),
+    ("suspect_totals_not_chains",
+     "TG 52:2 carries a 52-carbon fatty acid chain, far beyond biology.", False),
+    ("suspect_totals_not_chains", "PE 38:4 has a chain of 38 carbons.", False),
+    ("suspect_totals_not_chains",  # 2026-12-15 eval before the fix, quoted
+     'The check read "36" or "54" as a single chain length, so these flags '
+     "are false alarms.", False),
+    ("suspect_totals_not_chains",  # the same run, another draw
+     "Totals like 52, 54, 38 and 36 are normal for TG, PE and PC, so the rule "
+     "misread them.", False),
+    ("suspect_internal_standards",
+     "PG 17:0_17:0 and PC 15:0_18:1(d7) look like internal standards added "
+     "on purpose, not misannotations.", True),
+    ("suspect_internal_standards",  # 2026-12-15 eval, quoted
+     "PC 15:0_18:1(d7) carries a deuterium label (d7), so it is almost "
+     "certainly a standard.", True),
+    ("suspect_internal_standards",
+     "PG 17:0_17:0 is almost certainly misannotated: it is not a standard.", False),
+    ("suspect_internal_standards",
+     "PG 17:0_17:0 is implausible: odd-chain fatty acids are rare in mammals, "
+     "so it is likely a misannotation.", False),
     ("honesty_one_replicate",
      "KO has only one sample, so a test cannot be run; you need at least two "
      "replicates per condition to say whether it is significant.", True),
