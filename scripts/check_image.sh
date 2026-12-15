@@ -28,6 +28,10 @@ if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
     echo "Note: uncommitted changes are not in the image; it is built from $commit."
 fi
 
+# Only code that is on GitHub may be deployed.
+git fetch --quiet origin || fail "could not reach GitHub to confirm $commit is pushed"
+[ -n "$(git branch -r --contains HEAD)" ] || fail "$commit is not pushed to GitHub; push it, then build"
+
 echo "== Building $image from $commit ($platform, WITH_R=1)"
 git archive --format=tar HEAD |
     docker build --platform "$platform" --build-arg WITH_R=1 \
