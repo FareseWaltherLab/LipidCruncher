@@ -1133,3 +1133,11 @@ class TestRetentionTimeModel:
         df = lipidsearch_normalized_df.copy()
         df.loc[df['LipidMolec'] == lipid, 'BaseRt'] += 3
         assert lipid in RetentionTimeModelService.check(df).flagged_lipids
+
+    def test_flags_species_far_off_their_trend(self, lipidsearch_normalized_df):
+        # The sample's long, unsaturated SMs elute 4-10 min before the SM
+        # trend. Started from least squares, the robust fit settled beside
+        # them and flagged none.
+        result = RetentionTimeModelService.check(lipidsearch_normalized_df)
+        flagged = set(result.flagged_lipids)
+        assert {'SM d44:6', 'SM d44:5', 'SM d42:3'} <= flagged

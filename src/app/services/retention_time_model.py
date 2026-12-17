@@ -16,6 +16,7 @@ so this check cannot tell them apart.
 Pure business logic - no Streamlit dependencies.
 """
 import re
+import warnings
 from dataclasses import dataclass
 from typing import List, Optional
 
@@ -231,7 +232,15 @@ def _fit(members: pd.DataFrame):
             if np.linalg.matrix_rank(trial) == trial.shape[1]:
                 names.append(name)
                 columns.append(column)
-        fit = sm.RLM(y, np.column_stack(columns), M=sm.robust.norms.TukeyBiweight()).fit()
+        X = np.column_stack(columns)
+        # Start from the median fit, not least squares: a few species many
+        # minutes off drag a least squares start far enough that the robust
+        # fit settles beside them instead of on the majority. The start
+        # need not converge, so its iteration warnings are noise.
+        with warnings.catch_warnings():
+            warnings.simplefilter('ignore')
+            start = sm.QuantReg(y, X).fit(q=0.5).params
+        fit = sm.RLM(y, X, M=sm.robust.norms.TukeyBiweight()).fit(start_params=start)
         spread = max(float(fit.scale), 1e-6)
         if best is None or spread < best[1]:
             best = (fit.fittedvalues, spread, ' + '.join(names))
