@@ -6,6 +6,7 @@ import pytest
 
 from app.services.retention_time_model import (
     MIN_COMPOSITIONS,
+    MIN_SPECIES,
     UNPARSED_GROUP,
     RetentionTimeModelService,
 )
@@ -158,7 +159,12 @@ class TestCheck:
 
 class TestNotModelled:
     def test_small_class_is_skipped(self):
-        small = _class_df('PG', [(34, 1), (36, 2), (38, 4)], _pc)
+        # Eight species, but only four compositions (two molecular species each).
+        compositions = [(34, 1), (36, 2), (38, 4), (40, 6)]
+        small = pd.concat([
+            _class_df('PG', compositions, _pc),
+            _class_df('PG', compositions, _pc, name=lambda c, d: f'PG 18:0_{c - 18}:{d}'),
+        ])
         df = pd.concat([_class_df('PC', PC_COMPOSITIONS, _pc), _shift(small, 'PG 36:2', 5)])
         result = RetentionTimeModelService.check(df)
         pg = result.groups.set_index('Group').loc['PG']
@@ -166,8 +172,19 @@ class TestNotModelled:
         assert pd.isna(_row(result, 'PG 36:2')['PredictedRt'])
         assert result.flagged_lipids == []
 
+    def test_six_species_are_too_few(self):
+        # Six species on a straight line except one 0.5 min off: a robust fit
+        # through the others had a spread of ~0 and scored it ~500,000 SDs
+        # off (LPE in the LipidSearch 5.0 sample).
+        compositions = [(16, 0), (18, 0), (18, 1), (18, 2), (20, 4), (22, 6)]
+        df = _shift(_class_df('LPE', compositions, _pc, noise=0), 'LPE 18:2', -0.5)
+        result = RetentionTimeModelService.check(df)
+        lpe = result.groups.set_index('Group').loc['LPE']
+        assert lpe['Model'] == '' and str(MIN_SPECIES) in lpe['Note']
+        assert result.flagged_lipids == []
+
     def test_one_double_bond_count_is_skipped(self):
-        df = _class_df('AcCa', [(c, 0) for c in range(10, 22, 2)], _pc)
+        df = _class_df('AcCa', [(c, 0) for c in range(10, 26, 2)], _pc)
         result = RetentionTimeModelService.check(df)
         assert 'double bond counts' in result.groups.loc[0, 'Note']
         assert result.species['PredictedRt'].isna().all()

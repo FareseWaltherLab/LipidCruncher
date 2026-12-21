@@ -38,6 +38,12 @@ DEFAULT_MIN_DEVIATION = 0.2
 # bond compositions, at least two carbon lengths and two double bond counts.
 MIN_COMPOSITIONS = 5
 
+# ... and at least this many species. The straight trend has three terms; a
+# robust fit can pass exactly through three of six points, which makes the
+# median deviation (the spread) zero and every other species look infinitely
+# far off. With seven or more, most deviations are never all zero.
+MIN_SPECIES = 7
+
 # The trend gets more flexible as a class grows: curvature from this many
 # species, a carbons x double bonds interaction from the next.
 QUADRATIC_FROM = 20
@@ -192,6 +198,8 @@ def _group_row(
 
 def _too_few(members: pd.DataFrame) -> str:
     """Why a group cannot be modelled, or '' if it can."""
+    if len(members) < MIN_SPECIES:
+        return f'Fewer than {MIN_SPECIES} species'
     compositions = members[['Carbons', 'DoubleBonds']].drop_duplicates()
     if len(compositions) < MIN_COMPOSITIONS:
         return f'Fewer than {MIN_COMPOSITIONS} carbon:double bond compositions'
