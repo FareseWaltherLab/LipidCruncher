@@ -387,3 +387,41 @@ class TestNaNHandling:
         fig, rdf = RetentionTimePlotterService.plot_multi_retention(df, ['PC'])
         assert isinstance(fig, go.Figure)
         assert len(rdf) == 2
+
+
+# =============================================================================
+# TestPlotModelFit
+# =============================================================================
+
+class TestPlotModelFit:
+    @pytest.fixture
+    def species(self):
+        return pd.DataFrame({
+            'LipidMolec': ['PC 34:1', 'PC 36:2', 'PE 36:2', 'Ch'],
+            'Group': ['PC', 'PC', 'PE', 'Unparsed'],
+            'BaseRt': [10.0, 14.0, 9.0, 20.0],
+            'PredictedRt': [10.1, 11.0, 9.1, float('nan')],
+            'Deviation': [-0.1, 3.0, -0.1, float('nan')],
+            'Score': [-0.5, 15.0, -0.5, float('nan')],
+            'Flagged': [False, True, False, False],
+        })
+
+    def _points(self, fig, name):
+        return next(t for t in fig.data if t.name == name)
+
+    def test_flagged_in_red_unmodelled_left_out(self, species):
+        fig = RetentionTimePlotterService.plot_model_fit(species)
+        assert list(self._points(fig, 'Flagged').text) == ['PC 36:2']
+        assert self._points(fig, 'Flagged').marker.color == 'red'
+        assert sorted(self._points(fig, 'Consistent').text) == ['PC 34:1', 'PE 36:2']
+
+    def test_one_group(self, species):
+        fig = RetentionTimePlotterService.plot_model_fit(species, 'PE')
+        assert list(self._points(fig, 'Consistent').text) == ['PE 36:2']
+        assert len(self._points(fig, 'Flagged').x) == 0
+        assert fig.layout.title.text == 'PE'
+
+    def test_identity_line_spans_both_axes(self, species):
+        line = RetentionTimePlotterService.plot_model_fit(species).data[0]
+        assert line.mode == 'lines'
+        assert list(line.x) == list(line.y) == [9.0, 14.0]

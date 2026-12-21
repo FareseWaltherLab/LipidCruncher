@@ -374,6 +374,31 @@ class TestCheckRetentionTimeAvailability:
 # Correlation Tests
 # =============================================================================
 
+class TestRetentionTimeModel:
+    def _df(self):
+        rows = [(f'PC {c}:{d}', 'PC', 0.6 * c - 0.9 * d) for c in range(30, 42, 2) for d in range(5)]
+        df = pd.DataFrame(rows, columns=['LipidMolec', 'ClassKey', 'BaseRt'])
+        df['BaseRt'] += np.random.default_rng(0).normal(0, 0.05, len(df))
+        df.loc[df['LipidMolec'] == 'PC 36:2', 'BaseRt'] += 2
+        return df
+
+    def test_flags(self):
+        result = QualityCheckWorkflow.check_retention_time_model(self._df(), 3.0, 0.2)
+        assert result.flagged_lipids == ['PC 36:2']
+
+    @pytest.mark.parametrize('rt', [None, float('nan')])
+    def test_none_without_retention_times(self, rt):
+        df = self._df()
+        df = df.drop(columns='BaseRt') if rt is None else df.assign(BaseRt=rt)
+        assert QualityCheckWorkflow.check_retention_time_model(df, 3.0, 0.2) is None
+
+    def test_exclude_flagged_except_kept(self):
+        df = self._df()
+        result = QualityCheckWorkflow.exclude_rt_flagged(df, ['PC 36:2', 'PC 38:1'], ['PC 38:1'])
+        assert result.removed_lipids == ['PC 36:2']
+        assert set(result.filtered_df['LipidMolec']) == set(df['LipidMolec']) - {'PC 36:2'}
+
+
 class TestGetEligibleCorrelationConditions:
     """Tests for QualityCheckWorkflow.get_eligible_correlation_conditions()."""
 

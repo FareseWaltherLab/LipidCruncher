@@ -15,7 +15,9 @@ from ..services.plotting.bqc_plotter import BQCPlotterService
 from ..services.plotting.correlation import CorrelationPlotterService
 from ..services.plotting.pca import PCAPlotterService
 from ..services.plotting.retention_time import RetentionTimePlotterService
+from ..services.retention_time_model import RetentionTimeModelResult
 from ..services.validation import get_matching_concentration_columns
+from ..workflows.quality_check import QualityCheckWorkflow
 
 
 class QualityCheckCache:
@@ -168,3 +170,24 @@ class QualityCheckCache:
         return RetentionTimePlotterService.plot_multi_retention(
             df, selected_classes,
         )
+
+    @staticmethod
+    @st.cache_data(show_spinner="Checking retention times...", max_entries=20)
+    def run_retention_time_check(
+        df: pd.DataFrame,
+        threshold: float,
+        min_deviation: float,
+    ) -> Optional[RetentionTimeModelResult]:
+        """Cached retention time consistency check (None without retention times)."""
+        return QualityCheckWorkflow.check_retention_time_model(
+            df[['LipidMolec', 'ClassKey', 'BaseRt']], threshold, min_deviation,
+        )
+
+    @staticmethod
+    @st.cache_data(show_spinner=False, max_entries=50)
+    def run_retention_time_check_plot(
+        species: pd.DataFrame,
+        group: Optional[str],
+    ) -> go.Figure:
+        """Cached observed vs. predicted retention time plot."""
+        return RetentionTimePlotterService.plot_model_fit(species, group)

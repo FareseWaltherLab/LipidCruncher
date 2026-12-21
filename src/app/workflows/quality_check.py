@@ -2,8 +2,8 @@
 Quality check workflow.
 
 The Quality Check page's decisions: input validation, the BQC CoV filter,
-retention time availability, which conditions can be correlated, and PCA
-sample removal. The plots come from the plotter services through
+retention time availability, the retention time consistency check and its
+filter, which conditions can be correlated, and PCA sample removal. The plots come from the plotter services through
 StreamlitAdapter.
 
 Unlike DataIngestionWorkflow/NormalizationWorkflow, this workflow does NOT
@@ -26,6 +26,10 @@ from ..services.quality_check import (
     BQCFilterResult,
     RetentionTimeDataResult,
     SampleRemovalResult,
+)
+from ..services.retention_time_model import (
+    RetentionTimeModelResult,
+    RetentionTimeModelService,
 )
 
 
@@ -168,6 +172,41 @@ class QualityCheckWorkflow:
             return RetentionTimeDataResult(available=False, lipid_classes=[])
 
         return QualityCheckService.check_retention_time_availability(df)
+
+    @staticmethod
+    def check_retention_time_model(
+        df: pd.DataFrame,
+        threshold: float,
+        min_deviation: float,
+    ) -> Optional[RetentionTimeModelResult]:
+        """Fit each class's retention time trend and flag species far from it.
+
+        Args:
+            df: DataFrame with LipidMolec, ClassKey and BaseRt columns.
+            threshold: Flag at this many robust standard deviations ...
+            min_deviation: ... and only when at least this many minutes off.
+
+        Returns:
+            The fit and flags, or None when no species has a retention time.
+        """
+        if 'BaseRt' not in df.columns or df['BaseRt'].isna().all():
+            return None
+        return RetentionTimeModelService.check(df, threshold, min_deviation)
+
+    @staticmethod
+    def exclude_rt_flagged(
+        df: pd.DataFrame,
+        flagged_lipids: List[str],
+        lipids_to_keep: Optional[List[str]] = None,
+    ) -> BQCFilterResult:
+        """Remove the species the retention time check flagged, except those
+        the user keeps. The same removal as the BQC filter, on another list.
+        """
+        return QualityCheckService.filter_by_bqc(
+            df=df,
+            high_cov_lipids=flagged_lipids,
+            lipids_to_keep=lipids_to_keep,
+        )
 
     # ------------------------------------------------------------------
     # Pairwise Correlation

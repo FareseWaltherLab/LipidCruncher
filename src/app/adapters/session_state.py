@@ -24,6 +24,7 @@ from ..services.data_cleaning import GradeFilterConfig, QualityFilterConfig
 from ..services.data_standardization import MSDIALFeatures
 from ..services.format_detection import DataFormat
 from ..services.lsi_report import AnalysisStatistics
+from ..services.retention_time_model import DEFAULT_MIN_DEVIATION, DEFAULT_THRESHOLD
 from ..workflows.analysis import VolcanoData
 from ..workflows.data_ingestion import IngestionResult
 from ..workflows.normalization import NormalizationWorkflowResult
@@ -65,6 +66,7 @@ class SessionState:
       quality_check.py     → qc_continuation_df, qc_bqc_plot, qc_cov_threshold,
                              qc_correlation_plots, qc_pca_plot, qc_samples_removed,
                              _preserved_bqc_filter_choice, _preserved_rt_viewing_mode,
+                             _preserved_rt_check_*,
                              _preserved_pca_samples_remove, _preserved_pca_groups_remove
       analysis/            → analysis_selection, analysis_volcano_data,
                              analysis_pathway_*, analysis_all_plots (figures
@@ -195,6 +197,10 @@ class SessionState:
     qc_frame: Optional[SampleFrame] = None
     _preserved_bqc_filter_choice: str = 'No'
     _preserved_rt_viewing_mode: str = 'Comparison Mode'
+    _preserved_rt_check_threshold: float = DEFAULT_THRESHOLD
+    _preserved_rt_check_min_deviation: float = DEFAULT_MIN_DEVIATION
+    _preserved_rt_check_filter_choice: str = 'No'
+    _preserved_rt_check_keep: List[str] = field(default_factory=list)
     _preserved_pca_samples_remove: List[str] = field(default_factory=list)
     _preserved_pca_groups_remove: List[str] = field(default_factory=list)
 
@@ -377,12 +383,17 @@ _STAGES: Tuple[_Stage, ...] = (
             'qc_correlation_plots', 'qc_pca_plot', 'qc_samples_removed',
             'qc_input_frame', 'qc_input_bqc_label', 'qc_frame',
             '_preserved_bqc_filter_choice', '_preserved_rt_viewing_mode',
+            '_preserved_rt_check_threshold', '_preserved_rt_check_min_deviation',
+            '_preserved_rt_check_filter_choice', '_preserved_rt_check_keep',
             '_preserved_pca_samples_remove', '_preserved_pca_groups_remove',
         }),
         widgets=frozenset({
             'bqc_cov_threshold', 'bqc_filter_choice', 'bqc_lipids_to_keep',
             'bqc_csv_download', 'bqc_filtered_download', 'rt_viewing_mode',
             'rt_class_selection', 'qc_rt_svg_comparison', 'rt_csv_comparison',
+            'rt_check_threshold', 'rt_check_min_deviation', 'rt_check_group',
+            'rt_check_filter_choice', 'rt_check_keep', 'qc_rt_check_svg',
+            'rt_check_csv',
             'corr_condition', 'corr_csv_download', 'qc_corr_svg',
             'pca_samples_remove', 'pca_groups_remove', 'pca_csv_download',
             'qc_missing_values_svg', 'qc_missing_values_csv',
