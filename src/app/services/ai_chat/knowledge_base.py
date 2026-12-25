@@ -5,7 +5,7 @@ Provides a condensed reference about the application's capabilities,
 supported formats, terminology, and analysis features. Included in
 AI system prompts so the assistant can answer user questions accurately.
 
-Checked against main at 52383ac (2026-12-25); see CLAUDE.md, "Keep the
+Checked against main at 64a8dee (2026-12-25); see CLAUDE.md, "Keep the
 AI's knowledge in step with main".
 """
 
@@ -47,6 +47,14 @@ Total score, plus sample columns.
 No extra columns. Column names can be anything.
 4. **Metabolomics Workbench** — tab-delimited files with START/END markers from the \
 Metabolomics Workbench repository.
+
+For Generic and Metabolomics Workbench data, rows repeating a lipid name (after name \
+standardization, so `PC(16:0/18:1)` and `PC 16:0_18:1` count as one) with identical values \
+are dropped. When a name repeats with **different** values, Module 1 lists the names and \
+waits for the user to choose: **sum** the rows (separate peaks of one species, such as \
+isomers with unresolved chains) or **keep the row with the largest total** (the same species \
+measured twice, as another adduct or ion mode, where summing would count it twice). Until \
+December 2026 the first row was kept without asking.
 
 ## What LipidCruncher Does Automatically
 

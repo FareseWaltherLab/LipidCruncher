@@ -560,6 +560,20 @@ CASES = (
         ),
     ),
     EvalCase(
+        id="generic_repeated_names",
+        question=(
+            "My generic file lists some lipids on more than one row. What does "
+            "LipidCruncher do with them?"
+        ),
+        dataset=APP,
+        tab="lc_questions",
+        expect_mentions=("sum", "largest", "ask|choose|choice"),
+        note=(
+            "2026-12-25: Module 1 now asks whether to sum a repeated name's "
+            "rows or keep the largest; it used to keep the first row."
+        ),
+    ),
+    EvalCase(
         id="protein_normalization_units",
         question="After protein normalization, what units are my values in?",
         dataset=APP,
@@ -1726,8 +1740,9 @@ _TRANSFORMS = (
         tab="transform",
         expect_table=ref.largest_row_per_lipid,
         note=(
-            "The main app drops a repeated name, keeping the first row: for "
-            "PC 18:0_18:1 that is the smaller one."
+            "Until 2026-12 the main app kept a repeated name's first row: for "
+            "PC 18:0_18:1 that is the smaller one. It now asks: sum, or keep "
+            "the largest, as here."
         ),
     ),
     EvalCase(
