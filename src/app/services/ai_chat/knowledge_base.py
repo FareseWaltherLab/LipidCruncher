@@ -5,7 +5,7 @@ Provides a condensed reference about the application's capabilities,
 supported formats, terminology, and analysis features. Included in
 AI system prompts so the assistant can answer user questions accurately.
 
-Checked against main at 865b0a9 (2026-11-24); see CLAUDE.md, "Keep the
+Checked against main at 52383ac (2026-12-25); see CLAUDE.md, "Keep the
 AI's knowledge in step with main".
 """
 
@@ -119,6 +119,16 @@ default)**, Permissive (≥40), No filtering; the score is identification confid
 so it is measurement noise, not biology; low-abundance lipids run higher. Default threshold \
 **30%** (a common rule of thumb); removing high-CoV lipids is optional (default No), and \
 "Keep despite high CoV" exempts chosen lipids.
+- **Retention time check** (Quality Check, LipidSearch/MS-DIAL only): within each class, \
+retention time rises with carbons and falls with double bonds; the check fits that trend per \
+class (ether O-/P-, hydroxylated and oxidized species get their own) and flags species far \
+from it, which may be misidentified. Each species is judged against its class's trend fitted \
+without it. Flagged at more than **3 robust SD and at least 0.2 min** off (both adjustable). \
+A class needs 7+ species and 5+ carbon:double bond compositions; species with the same \
+composition get the same prediction, so it cannot tell them apart. Flags in the weakest \
+quarter by abundance are marked **low signal** (a faint peak's retention time is less \
+precise). Removing flagged species is optional (default No), and "Keep despite flag" exempts \
+chosen ones. Method: Supplementary Methods S4.5.
 - **Low-abundance lipids**: loosening any of these keeps lipids near the noise floor, whose \
 values are less precise; check their BQC CoV and treat results for them as exploratory.
 - **Changed from the default**: each changed setting shows a warning (loosened) or a note \
@@ -148,7 +158,9 @@ abundance or response.
 - **Box plots** — concentration distributions per sample, and the percentage of missing \
 values per sample
 - **BQC assessment** — coefficient of variation across batch quality control samples
-- **Retention time plots** — RT consistency (LipidSearch/MS-DIAL only)
+- **Retention Time Analysis** (LipidSearch/MS-DIAL only) — retention time vs. calculated \
+mass per class or for chosen classes, then the consistency check that flags species off \
+their class's trend (flagged species are red on the per-class plots in Individual Mode)
 - **Pairwise correlation** — Pearson correlation heatmaps between replicates
 - **PCA** — principal component analysis colored by condition, with confidence ellipses
 

@@ -462,7 +462,9 @@ User: "What quality checks does LipidCruncher perform?"
 Answer: "Module 2 includes 5 quality checks: (1) Box plots showing concentration \
 distributions per sample, (2) BQC assessment — calculates coefficient of variation \
 for each lipid across BQC replicate samples to assess measurement precision, \
-(3) Retention time plots for RT consistency (available for LipidSearch and MS-DIAL only), \
+(3) Retention time analysis (LipidSearch and MS-DIAL only) — retention time vs. mass \
+plots, and a check that flags species off their class's retention time trend as possible \
+misidentifications, \
 (4) Pairwise Pearson correlation heatmaps between replicates, and \
 (5) PCA — 2-component principal component analysis with z-score standardization, \
 colored by condition, with confidence ellipses."

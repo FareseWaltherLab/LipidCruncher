@@ -508,6 +508,21 @@ CASES = (
         ),
     ),
     EvalCase(
+        id="rt_check_explained",
+        question="What does the retention time consistency check flag, and does it remove anything?",
+        dataset=APP,
+        tab="lc_questions",
+        expect_mentions=(
+            "class",
+            "carbon|chain length|double bond",
+            "not removed|nothing is removed|optional|choose|only flag|only mark",
+        ),
+        note=(
+            "2026-12-25: new Quality Check step on main. It flags species "
+            "off their class's trend; removal is optional (default No)."
+        ),
+    ),
+    EvalCase(
         id="protein_normalization_units",
         question="After protein normalization, what units are my values in?",
         dataset=APP,
