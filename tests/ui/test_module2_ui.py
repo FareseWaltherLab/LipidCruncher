@@ -220,6 +220,13 @@ class TestRetentionTimeCheck:
     def test_hidden_generic(self, qc_generic_app):
         assert not [n for n in qc_generic_app.number_input if n.key == 'rt_check_threshold']
 
+    def test_one_expander_with_the_mass_plots(self, qc_rt_check_app):
+        at = qc_rt_check_app
+        rt, = [e for e in at.expander if 'Retention Time' in e.label]
+        assert rt.label == 'Retention Time Analysis'
+        keys = [w.key for w in rt.radio] + [w.key for w in rt.number_input]
+        assert {'rt_viewing_mode', 'rt_check_threshold', 'rt_check_min_deviation'} <= set(keys)
+
     def test_flags_the_outliers(self, qc_rt_check_app):
         at = qc_rt_check_app
         assert not at.exception

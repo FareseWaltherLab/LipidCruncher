@@ -1,14 +1,13 @@
 """
 Quality Check module UI (Module 2).
 
-Displays 6 QC sections in expanders:
+Displays 5 QC sections in expanders:
 1. Box Plots — missing values + concentration distributions
 2. BQC Assessment — CoV analysis with filtering (if BQC samples exist)
-3. Retention Time — mass vs retention time (LipidSearch/MS-DIAL only)
-4. Retention Time Consistency — species off their class's retention time
-   trend, with filtering (LipidSearch/MS-DIAL only)
-5. Pairwise Correlation — correlation heatmaps per condition
-6. PCA Analysis — PCA plot with sample removal
+3. Retention Time — mass vs retention time, and the consistency check for
+   species off their class's trend, with filtering (LipidSearch/MS-DIAL only)
+4. Pairwise Correlation — correlation heatmaps per condition
+5. PCA Analysis — PCA plot with sample removal
 
 Data flow:
     continuation_df → box_plots (read-only) → bqc (may filter lipids) → qc_df
@@ -96,17 +95,14 @@ def display_quality_check_module(
     # Section 2: BQC Assessment (may filter lipids)
     qc_df = _display_bqc_assessment(qc_df, experiment, bqc_label)
 
-    # Section 3: Retention Time (read-only)
+    # Section 3: Retention Time (plots read-only; the consistency check may filter lipids)
     config = QualityCheckConfig(format_type=format_enum)
-    _display_retention_time_plots(qc_df, config)
+    qc_df = _display_retention_time(qc_df, config)
 
-    # Section 4: Retention Time Consistency (may filter lipids)
-    qc_df = _display_retention_time_check(qc_df, config)
-
-    # Section 5: Correlation (read-only)
+    # Section 4: Correlation (read-only)
     _display_correlation_analysis(qc_df, experiment, bqc_label)
 
-    # Section 6: PCA (may remove samples)
+    # Section 5: PCA (may remove samples)
     qc_df, experiment = _display_pca_analysis(qc_df, experiment)
 
     # Store final state
@@ -386,96 +382,112 @@ def _render_bqc_filtering(
 
 
 # =============================================================================
-# Section 3: Retention Time Plots
+# Section 3: Retention Time (mass vs. retention time, consistency check)
 # =============================================================================
 
-def _display_retention_time_plots(df: pd.DataFrame, config: QualityCheckConfig) -> None:
-    """Display retention time plots (LipidSearch/MS-DIAL only)."""
-    # The report gets only a plot drawn in this run (none after an early return).
+def _display_retention_time(df: pd.DataFrame, config: QualityCheckConfig) -> pd.DataFrame:
+    """Retention time plots and the consistency check, in one expander
+    (LipidSearch/MS-DIAL only).
+
+    Returns the (potentially filtered) DataFrame.
+    """
+    # The reports get only what this run draws (nothing after an early return).
     st.session_state.qc_retention_time_plot = None
+    st.session_state.qc_rt_check_plot = None
+    st.session_state.qc_rt_check_removed = []
+    st.session_state.qc_rt_check_kept = []
     rt_result = QualityCheckWorkflow.check_retention_time_availability(df, config)
     if not rt_result.available:
-        return
+        return df
 
     with st.expander('Retention Time Analysis'):
-        st.markdown(
-            "Verify lipid identification quality by plotting retention time vs. "
-            "calculated mass for each lipid class."
-        )
-        st.markdown(
-            "**What to look for:** Lipids within each class should cluster together, "
-            "and classes should follow expected elution order (e.g., TGs elute last "
-            "due to high hydrophobicity). Outliers may indicate misidentifications."
-        )
-        st.markdown(
-            "In Individual Mode, species flagged by the Retention Time Consistency "
-            "Check below are shown in red."
-        )
+        st.markdown("### Retention Time vs. Mass")
+        _display_retention_time_plots(df, rt_result.lipid_classes)
+        st.markdown("---")
+        st.markdown("### Consistency Check")
+        return _display_retention_time_check(df)
 
-        # --- Settings ---
-        settings_header()
 
-        rt_options = ['Comparison Mode', 'Individual Mode']
-        restored_mode = persist_widget(
-            'rt_viewing_mode', '_preserved_rt_viewing_mode', 'Comparison Mode',
-            options=rt_options,
-        )
-        mode = st.radio(
-            'Viewing Mode',
-            rt_options,
-            index=rt_options.index(restored_mode),
-            horizontal=True,
-            key='rt_viewing_mode'
-        )
-        StreamlitAdapter.save_widget_value('rt_viewing_mode', '_preserved_rt_viewing_mode')
+def _display_retention_time_plots(df: pd.DataFrame, lipid_classes: List[str]) -> None:
+    """Retention time vs. calculated mass, per class or for chosen classes."""
+    st.markdown(
+        "Verify lipid identification quality by plotting retention time vs. "
+        "calculated mass for each lipid class."
+    )
+    st.markdown(
+        "**What to look for:** Lipids within each class should cluster together, "
+        "and classes should follow expected elution order (e.g., TGs elute last "
+        "due to high hydrophobicity). Outliers may indicate misidentifications."
+    )
+    st.markdown(
+        "In Individual Mode, species flagged by the consistency check below are "
+        "shown in red."
+    )
 
-        if mode == 'Individual Mode':
-            results_header()
+    # --- Settings ---
+    settings_header()
 
-            plots = StreamlitAdapter.run_retention_time_single(df, _rt_check_flags(df))
-            for idx, (plot, retention_df) in enumerate(plots, 1):
-                # Store first individual plot for PDF report (fallback)
-                if idx == 1:
-                    st.session_state.qc_retention_time_plot = plot
-                st.plotly_chart(plot, width='stretch')
+    rt_options = ['Comparison Mode', 'Individual Mode']
+    restored_mode = persist_widget(
+        'rt_viewing_mode', '_preserved_rt_viewing_mode', 'Comparison Mode',
+        options=rt_options,
+    )
+    mode = st.radio(
+        'Viewing Mode',
+        rt_options,
+        index=rt_options.index(restored_mode),
+        horizontal=True,
+        key='rt_viewing_mode'
+    )
+    StreamlitAdapter.save_widget_value('rt_viewing_mode', '_preserved_rt_viewing_mode')
 
-                display_export_buttons(
-                    plot, retention_df,
-                    f"retention_time_plot_{idx}.svg", f"retention_plot_{idx}.csv",
-                    f'qc_rt_svg_individual_{idx}', f"rt_csv_individual_{idx}",
-                )
-                st.markdown("---")
+    if mode == 'Individual Mode':
+        results_header()
 
-        elif mode == 'Comparison Mode':
-            # --- Data Selection ---
-            data_selection_header()
-
-            all_classes = rt_result.lipid_classes
-            selected_classes = st.multiselect(
-                'Lipid Classes',
-                all_classes,
-                default=all_classes[:min(5, len(all_classes))],
-                key='rt_class_selection'
-            )
-
-            if not selected_classes:
-                st.warning("Please select at least one lipid class.")
-                return
-
-            # --- Results ---
-            results_header()
-
-            plot, retention_df = StreamlitAdapter.run_retention_time_multi(df, selected_classes)
-            if plot:
-                # Store comparison plot for PDF report (preferred over individual)
+        plots = StreamlitAdapter.run_retention_time_single(df, _rt_check_flags(df))
+        for idx, (plot, retention_df) in enumerate(plots, 1):
+            # Store first individual plot for PDF report (fallback)
+            if idx == 1:
                 st.session_state.qc_retention_time_plot = plot
-                st.plotly_chart(plot, width='stretch')
+            st.plotly_chart(plot, width='stretch')
 
-                display_export_buttons(
-                    plot, retention_df,
-                    "retention_time_comparison.svg", "retention_time_comparison.csv",
-                    'qc_rt_svg_comparison', "rt_csv_comparison",
-                )
+            display_export_buttons(
+                plot, retention_df,
+                f"retention_time_plot_{idx}.svg", f"retention_plot_{idx}.csv",
+                f'qc_rt_svg_individual_{idx}', f"rt_csv_individual_{idx}",
+            )
+            st.markdown("---")
+
+    elif mode == 'Comparison Mode':
+        # --- Data Selection ---
+        data_selection_header()
+
+        all_classes = lipid_classes
+        selected_classes = st.multiselect(
+            'Lipid Classes',
+            all_classes,
+            default=all_classes[:min(5, len(all_classes))],
+            key='rt_class_selection'
+        )
+
+        if not selected_classes:
+            st.warning("Please select at least one lipid class.")
+            return
+
+        # --- Results ---
+        results_header()
+
+        plot, retention_df = StreamlitAdapter.run_retention_time_multi(df, selected_classes)
+        if plot:
+            # Store comparison plot for PDF report (preferred over individual)
+            st.session_state.qc_retention_time_plot = plot
+            st.plotly_chart(plot, width='stretch')
+
+            display_export_buttons(
+                plot, retention_df,
+                "retention_time_comparison.svg", "retention_time_comparison.csv",
+                'qc_rt_svg_comparison', "rt_csv_comparison",
+            )
 
 
 def _rt_check_flags(df: pd.DataFrame) -> Optional[Dict[str, float]]:
@@ -494,152 +506,142 @@ def _rt_check_flags(df: pd.DataFrame) -> Optional[Dict[str, float]]:
     return dict(zip(flagged['LipidMolec'], flagged['Deviation']))
 
 
-# =============================================================================
-# Section 4: Retention Time Consistency
-# =============================================================================
+# Section 3, continued: the consistency check
 
 _ALL_CLASSES = 'All classes'
 
 
-def _display_retention_time_check(df: pd.DataFrame, config: QualityCheckConfig) -> pd.DataFrame:
+def _display_retention_time_check(df: pd.DataFrame) -> pd.DataFrame:
     """Flag species off their class's retention time trend; optionally remove them.
 
     Returns the (potentially filtered) DataFrame.
     """
-    # For the reports; set again below when the check runs.
-    st.session_state.qc_rt_check_plot = None
-    st.session_state.qc_rt_check_removed = []
-    st.session_state.qc_rt_check_kept = []
-    if not QualityCheckWorkflow.check_retention_time_availability(df, config).available:
+    st.markdown(
+        "On reversed-phase LC, retention time within a lipid class rises with "
+        "chain length and falls with double bonds. This check fits that trend "
+        "for each class, with ether (O-), plasmalogen (P-) and hydroxylated "
+        "species fitted apart, and flags species far from it. A flagged species "
+        "may be misidentified (for example an isobaric species assigned to the "
+        "wrong class) or noise. Flagged species are only marked; nothing is "
+        "removed unless you choose to."
+    )
+    st.markdown(
+        "A species is flagged when it is more than the threshold number of "
+        "robust standard deviations **and** at least the minimum deviation from "
+        f"its class's trend. A class needs at least {MIN_SPECIES} species and "
+        f"{MIN_COMPOSITIONS} carbon:double bond combinations. Species with the "
+        "same carbons and double bonds get the same prediction, so this check "
+        "cannot tell them apart."
+    )
+    st.markdown(
+        "Each species is compared with its class's trend fitted **without** it, "
+        "so a species at the edge of its class cannot pull the trend toward "
+        "itself. Flagged species marked **low signal** are among the weakest "
+        "quarter of all species by mean abundance: a faint peak's retention "
+        "time is less precise, so its flag may reflect the peak rather than a "
+        "misidentification."
+    )
+
+    # --- Settings ---
+    settings_header()
+    threshold_col, deviation_col = st.columns(2)
+    with threshold_col:
+        threshold = st.number_input(
+            'Threshold (robust SD)',
+            min_value=1.0, max_value=10.0, step=0.5,
+            value=float(StreamlitAdapter.restore_widget_value(
+                'rt_check_threshold', '_preserved_rt_check_threshold', DEFAULT_THRESHOLD,
+            )),
+            help="Flag species more than this many robust standard deviations "
+                 "from their class's trend.",
+            key='rt_check_threshold',
+        )
+    with deviation_col:
+        min_deviation = st.number_input(
+            'Minimum deviation (mins)',
+            min_value=0.0, max_value=5.0, step=0.05,
+            value=float(StreamlitAdapter.restore_widget_value(
+                'rt_check_min_deviation', '_preserved_rt_check_min_deviation',
+                DEFAULT_MIN_DEVIATION,
+            )),
+            help="Never flag a species closer than this to its class's trend, "
+                 "however tight the class.",
+            key='rt_check_min_deviation',
+        )
+    StreamlitAdapter.save_widget_value('rt_check_threshold', '_preserved_rt_check_threshold')
+    StreamlitAdapter.save_widget_value(
+        'rt_check_min_deviation', '_preserved_rt_check_min_deviation',
+    )
+    show_notices(FilterGuidanceService.rt_check_setting_notices(threshold, min_deviation))
+
+    # --- Results ---
+    results_header()
+    result = StreamlitAdapter.run_retention_time_check(df, threshold, min_deviation)
+    if result is None:
+        st.info("No species has a retention time.")
+        return df
+    groups = result.groups
+    modelled = groups[groups['Model'] != '']
+    if modelled.empty:
+        st.info("No lipid class has enough species to fit a retention time trend.")
+        _rt_check_groups_table(groups)
         return df
 
-    with st.expander('Retention Time Consistency Check'):
-        st.markdown(
-            "On reversed-phase LC, retention time within a lipid class rises with "
-            "chain length and falls with double bonds. This check fits that trend "
-            "for each class, with ether (O-), plasmalogen (P-) and hydroxylated "
-            "species fitted apart, and flags species far from it. A flagged species "
-            "may be misidentified (for example an isobaric species assigned to the "
-            "wrong class) or noise. Flagged species are only marked; nothing is "
-            "removed unless you choose to."
-        )
-        st.markdown(
-            "A species is flagged when it is more than the threshold number of "
-            "robust standard deviations **and** at least the minimum deviation from "
-            f"its class's trend. A class needs at least {MIN_SPECIES} species and "
-            f"{MIN_COMPOSITIONS} carbon:double bond combinations. Species with the "
-            "same carbons and double bonds get the same prediction, so this check "
-            "cannot tell them apart."
-        )
-        st.markdown(
-            "Each species is compared with its class's trend fitted **without** it, "
-            "so a species at the edge of its class cannot pull the trend toward "
-            "itself. Flagged species marked **low signal** are among the weakest "
-            "quarter of all species by mean abundance: a faint peak's retention "
-            "time is less precise, so its flag may reflect the peak rather than a "
-            "misidentification."
+    species = result.species
+    n_modelled = int(species['PredictedRt'].notna().sum())
+    flagged = result.flagged_lipids
+    n_low = int((species['Flagged'] & species['LowSignal']).sum())
+    message = (
+        f"{len(flagged)} of {n_modelled} species in {len(modelled)} modelled "
+        f"classes flagged ({len(flagged) / n_modelled:.1%})"
+        + (f", {n_low} of them low signal." if n_low else ".")
+    )
+    (st.warning if flagged else st.success)(message)
+
+    ranked = modelled.sort_values(['Flagged', 'Species'], ascending=False)['Group']
+    group = st.selectbox(
+        'Class', [_ALL_CLASSES] + ranked.tolist(), key='rt_check_group',
+        help="Classes are listed with the most flagged species first.",
+    )
+    plot = StreamlitAdapter.run_retention_time_check_plot(
+        species, None if group == _ALL_CLASSES else group,
+    )
+    # The PDF report shows every class, whichever is on screen.
+    st.session_state.qc_rt_check_plot = (
+        plot if group == _ALL_CLASSES
+        else StreamlitAdapter.run_retention_time_check_plot(species, None)
+    )
+    st.plotly_chart(plot, width='stretch')
+    display_export_buttons(
+        plot, species,
+        "retention_time_check.svg", "retention_time_check.csv",
+        'qc_rt_check_svg', 'rt_check_csv',
+    )
+
+    if flagged:
+        st.markdown("###### Flagged Species")
+        table = species[species['Flagged']]
+        table = table.reindex(table['Score'].abs().sort_values(ascending=False).index)
+        st.dataframe(
+            table[['LipidMolec', 'Group', 'BaseRt', 'PredictedRt', 'Deviation', 'Score',
+                   'LowSignal']],
+            hide_index=True, width='stretch',
+            column_config={
+                'LipidMolec': 'Species',
+                'Group': 'Class',
+                'BaseRt': st.column_config.NumberColumn('Observed (mins)', format='%.2f'),
+                'PredictedRt': st.column_config.NumberColumn('Predicted (mins)', format='%.2f'),
+                'Deviation': st.column_config.NumberColumn('Deviation (mins)', format='%+.2f'),
+                'Score': st.column_config.NumberColumn('Deviation (SD)', format='%+.1f'),
+                'LowSignal': st.column_config.CheckboxColumn(
+                    'Low signal',
+                    help="Among the weakest quarter of species by mean abundance.",
+                ),
+            },
         )
 
-        # --- Settings ---
-        settings_header()
-        threshold_col, deviation_col = st.columns(2)
-        with threshold_col:
-            threshold = st.number_input(
-                'Threshold (robust SD)',
-                min_value=1.0, max_value=10.0, step=0.5,
-                value=float(StreamlitAdapter.restore_widget_value(
-                    'rt_check_threshold', '_preserved_rt_check_threshold', DEFAULT_THRESHOLD,
-                )),
-                help="Flag species more than this many robust standard deviations "
-                     "from their class's trend.",
-                key='rt_check_threshold',
-            )
-        with deviation_col:
-            min_deviation = st.number_input(
-                'Minimum deviation (mins)',
-                min_value=0.0, max_value=5.0, step=0.05,
-                value=float(StreamlitAdapter.restore_widget_value(
-                    'rt_check_min_deviation', '_preserved_rt_check_min_deviation',
-                    DEFAULT_MIN_DEVIATION,
-                )),
-                help="Never flag a species closer than this to its class's trend, "
-                     "however tight the class.",
-                key='rt_check_min_deviation',
-            )
-        StreamlitAdapter.save_widget_value('rt_check_threshold', '_preserved_rt_check_threshold')
-        StreamlitAdapter.save_widget_value(
-            'rt_check_min_deviation', '_preserved_rt_check_min_deviation',
-        )
-        show_notices(FilterGuidanceService.rt_check_setting_notices(threshold, min_deviation))
-
-        # --- Results ---
-        results_header()
-        result = StreamlitAdapter.run_retention_time_check(df, threshold, min_deviation)
-        if result is None:
-            st.info("No species has a retention time.")
-            return df
-        groups = result.groups
-        modelled = groups[groups['Model'] != '']
-        if modelled.empty:
-            st.info("No lipid class has enough species to fit a retention time trend.")
-            _rt_check_groups_table(groups)
-            return df
-
-        species = result.species
-        n_modelled = int(species['PredictedRt'].notna().sum())
-        flagged = result.flagged_lipids
-        n_low = int((species['Flagged'] & species['LowSignal']).sum())
-        message = (
-            f"{len(flagged)} of {n_modelled} species in {len(modelled)} modelled "
-            f"classes flagged ({len(flagged) / n_modelled:.1%})"
-            + (f", {n_low} of them low signal." if n_low else ".")
-        )
-        (st.warning if flagged else st.success)(message)
-
-        ranked = modelled.sort_values(['Flagged', 'Species'], ascending=False)['Group']
-        group = st.selectbox(
-            'Class', [_ALL_CLASSES] + ranked.tolist(), key='rt_check_group',
-            help="Classes are listed with the most flagged species first.",
-        )
-        plot = StreamlitAdapter.run_retention_time_check_plot(
-            species, None if group == _ALL_CLASSES else group,
-        )
-        # The PDF report shows every class, whichever is on screen.
-        st.session_state.qc_rt_check_plot = (
-            plot if group == _ALL_CLASSES
-            else StreamlitAdapter.run_retention_time_check_plot(species, None)
-        )
-        st.plotly_chart(plot, width='stretch')
-        display_export_buttons(
-            plot, species,
-            "retention_time_check.svg", "retention_time_check.csv",
-            'qc_rt_check_svg', 'rt_check_csv',
-        )
-
-        if flagged:
-            st.markdown("###### Flagged Species")
-            table = species[species['Flagged']]
-            table = table.reindex(table['Score'].abs().sort_values(ascending=False).index)
-            st.dataframe(
-                table[['LipidMolec', 'Group', 'BaseRt', 'PredictedRt', 'Deviation', 'Score',
-                       'LowSignal']],
-                hide_index=True, width='stretch',
-                column_config={
-                    'LipidMolec': 'Species',
-                    'Group': 'Class',
-                    'BaseRt': st.column_config.NumberColumn('Observed (mins)', format='%.2f'),
-                    'PredictedRt': st.column_config.NumberColumn('Predicted (mins)', format='%.2f'),
-                    'Deviation': st.column_config.NumberColumn('Deviation (mins)', format='%+.2f'),
-                    'Score': st.column_config.NumberColumn('Deviation (SD)', format='%+.1f'),
-                    'LowSignal': st.column_config.CheckboxColumn(
-                        'Low signal',
-                        help="Among the weakest quarter of species by mean abundance.",
-                    ),
-                },
-            )
-
-        _rt_check_groups_table(groups)
-        return _render_rt_check_filtering(df, species, flagged)
+    _rt_check_groups_table(groups)
+    return _render_rt_check_filtering(df, species, flagged)
 
 
 def _rt_check_groups_table(groups: pd.DataFrame) -> None:
@@ -718,7 +720,7 @@ def _render_rt_check_filtering(
 
 
 # =============================================================================
-# Section 5: Pairwise Correlation
+# Section 4: Pairwise Correlation
 # =============================================================================
 
 def _replicate_type(condition: str, bqc_label: Optional[str]) -> str:
@@ -813,7 +815,7 @@ def _display_correlation_analysis(
 
 
 # =============================================================================
-# Section 6: PCA Analysis
+# Section 5: PCA Analysis
 # =============================================================================
 
 def _qc_input_frame(df: pd.DataFrame, experiment: 'ExperimentConfig') -> SampleFrame:

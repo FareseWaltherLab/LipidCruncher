@@ -247,13 +247,12 @@ Format Selection → CSV Upload → Column Standardization → Data Cleaning
 
 **Quality Check section:**
 ```
-Box Plots → BQC Assessment → Retention Time → Retention Time Consistency → Correlation → PCA
+Box Plots → BQC Assessment → Retention Time → Correlation → PCA
 ```
 
 - **Box plots** — concentration distributions and missing value percentages per sample.
 - **BQC assessment** — coefficient of variation across BQC samples; user can remove high-CoV lipids.
-- **Retention time** — RT plots (LipidSearch/MS-DIAL only, when BaseRt column exists).
-- **Retention time consistency** — fits each class's RT trend on carbons and double bonds and flags species far from it (same formats); user can remove flagged species, keeping any they choose. Method: `docs/supplementary_methods.md` S4.5; tune settings on a dataset with `scripts/rt_model_validation.py`.
+- **Retention time** — one expander, LipidSearch/MS-DIAL only (when BaseRt column exists): RT vs. mass plots (flagged species red in Individual Mode), then the consistency check, which fits each class's RT trend on carbons and double bonds and flags species far from it; user can remove flagged species, keeping any they choose. Method: `docs/supplementary_methods.md` S4.5; tune settings on a dataset with `scripts/rt_model_validation.py`.
 - **Pairwise correlation** — Pearson correlation heatmaps between replicates.
 - **PCA** — principal component analysis; user can remove outlier samples.
 
