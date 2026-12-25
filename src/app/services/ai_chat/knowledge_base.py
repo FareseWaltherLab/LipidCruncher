@@ -5,7 +5,7 @@ Provides a condensed reference about the application's capabilities,
 supported formats, terminology, and analysis features. Included in
 AI system prompts so the assistant can answer user questions accurately.
 
-Checked against main at 64a8dee (2026-12-25); see CLAUDE.md, "Keep the
+Checked against main at 4bc434f (2026-12-25); see CLAUDE.md, "Keep the
 AI's knowledge in step with main".
 """
 
@@ -53,8 +53,9 @@ standardization, so `PC(16:0/18:1)` and `PC 16:0_18:1` count as one) with identi
 are dropped. When a name repeats with **different** values, Module 1 lists the names and \
 waits for the user to choose: **sum** the rows (separate peaks of one species, such as \
 isomers with unresolved chains) or **keep the row with the largest total** (the same species \
-measured twice, as another adduct or ion mode, where summing would count it twice). Until \
-December 2026 the first row was kept without asking.
+measured twice, as another adduct or ion mode, where summing would count it twice). The \
+choice is listed in the PDF and LSI reports. Until December 2026 the first row was kept \
+without asking.
 
 ## What LipidCruncher Does Automatically
 
