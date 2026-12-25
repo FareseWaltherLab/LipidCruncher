@@ -174,7 +174,24 @@ class TestLongFormat:
             df, diagnostic,
         ).schema_context
         assert "1 lipid–sample pairs have more than one row" in context
-        assert "Never sum, average or silently keep one" in context
+        assert "between the repeated rows, `Precursor Adduct` differs." in context
+        assert "Never sum or average them" in context
+
+    def test_a_second_peak_is_named_by_its_retention_time(self):
+        """2026-12-25, Wei: repeated rows were separate peaks of one sum
+        composition (chains not resolved). The AI was told repeats are
+        adducts, so it failed until she explained; summing was right."""
+        df = make_skyline_long()
+        df = pd.concat(
+            [df, df.head(1).assign(**{'Retention Time': 16.2, 'Peak Rank': 2})],
+            ignore_index=True,
+        )
+        context = AIChatWorkflow.start_transform_session(
+            df, AIChatWorkflow.diagnose_format(df),
+        ).schema_context
+        assert "between the repeated rows, `Retention Time`, `Peak Rank` differ" in context
+        assert "separate peaks sharing one name" in context
+        assert "do not ask about adducts when only the retention time differs" in context
 
 
 class TestDiagnosticFollowsTheSidebar:

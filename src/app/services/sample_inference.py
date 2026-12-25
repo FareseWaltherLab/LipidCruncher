@@ -45,9 +45,13 @@ class LongLayout:
         value_columns: The columns that may hold the intensities: those
             named for it ('Area', 'Intensity', ...), else every numeric
             column that is not metadata. Exactly one means it is known.
-        repeated_pairs: Lipid–sample pairs on more than one row (the same
-            lipid as another adduct or transition).
+        repeated_pairs: Lipid–sample pairs on more than one row: the same
+            lipid as another adduct or transition, or separate peaks (often
+            isomers) sharing one name.
         repeated_example: One such pair, (lipid, sample).
+        repeated_differ: The other columns whose values differ between
+            repeated rows (an adduct column, or only a retention time),
+            which say why the lipid repeats.
     """
     lipid_column: str
     sample_column: str
@@ -55,6 +59,7 @@ class LongLayout:
     value_columns: Tuple[str, ...]
     repeated_pairs: int = 0
     repeated_example: Optional[Tuple[str, str]] = None
+    repeated_differ: Tuple[str, ...] = ()
 
 
 class SampleInferenceService:
@@ -207,6 +212,13 @@ class SampleInferenceService:
             value_columns = named or numeric
         pairs = df.groupby([lipid, sample]).size()
         repeated = pairs[pairs > 1]
+        differ: Tuple[str, ...] = ()
+        if len(repeated):
+            rows = df[df.set_index([lipid, sample]).index.isin(repeated.index)]
+            others = [c for c in df.columns
+                      if c not in (lipid, sample) and c not in value_columns]
+            varying = rows.groupby([lipid, sample])[others].nunique(dropna=False).max()
+            differ = tuple(str(c) for c in others if varying[c] > 1)
         return LongLayout(
             lipid_column=str(lipid),
             sample_column=str(sample),
@@ -217,4 +229,5 @@ class SampleInferenceService:
                 tuple(str(v) for v in repeated.index[0]) if len(repeated)
                 else None
             ),
+            repeated_differ=differ,
         )

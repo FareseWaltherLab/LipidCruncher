@@ -28,9 +28,12 @@ from ..constants import DEFAULT_CONDITION_PALETTE
 from ..models.experiment import ExperimentConfig
 from ..models.statistics import StatisticalTestConfig
 from ..services.plotting._shared import generate_condition_color_mapping
+from ..services.plotting.retention_time import RetentionTimePlotterService
 from ..services.plotting.volcano_plot import VolcanoPlotterService
+from ..services.retention_time_model import DEFAULT_MIN_DEVIATION, DEFAULT_THRESHOLD
 from ..services.standards import StandardsService
 from ..services.statistical_testing import StatisticalTestingService
+from .quality_check import QualityCheckWorkflow
 
 
 # The main app's own defaults, so `lc` answers match what the user sees on
@@ -1066,6 +1069,52 @@ class PipelineAPI:
         else:
             fig.update_xaxes(categoryorder='array', categoryarray=labels)
         return LCResult(fig, rows, None)
+
+    def rt_check(
+        self,
+        threshold: float = DEFAULT_THRESHOLD,
+        min_deviation: float = DEFAULT_MIN_DEVIATION,
+        group: Optional[str] = None,
+    ) -> LCResult:
+        """The Quality Check's Retention Time Consistency Check: species far
+        from their class's retention time trend, which may be misidentified.
+
+        Args:
+            threshold: Flag at more than this many robust SD (the page's 3).
+            min_deviation: ... and at least this many minutes off (0.2).
+            group: Plot one modelled group (e.g. 'PE P-'); None plots all.
+
+        Returns:
+            LCResult with ``figure`` (observed vs. predicted retention time,
+            flagged species in red), ``data`` (one row per species with a
+            retention time: LipidMolec, ClassKey, Group, Carbons,
+            DoubleBonds, BaseRt, PredictedRt, Deviation, Score, Flagged,
+            LowSignal) and ``raw`` (the check's result; ``raw.groups`` is
+            the per-group table: Group, Species, Model, Spread, Flagged,
+            Note).
+        """
+        result = QualityCheckWorkflow.check_retention_time_model(
+            self._frame(), threshold, min_deviation,
+        )
+        if result is None:
+            raise ValueError(
+                "This dataset has no retention times (a BaseRt column), so "
+                "the retention time check cannot run. LipidSearch and "
+                "MS-DIAL data from the main pipeline carry them; for an "
+                "upload, rename its retention time column to BaseRt and pass "
+                "the frame to lc.with_dataframe(...)."
+            )
+        defaults = (threshold, min_deviation) == (DEFAULT_THRESHOLD, DEFAULT_MIN_DEVIATION)
+        self._note(
+            "Retention time check: each class's robust trend of retention time "
+            "on carbons and double bonds (ether, hydroxylated and oxidized "
+            "species fitted apart), each species judged against the trend "
+            f"fitted without it; flagged at more than {threshold:g} robust SD "
+            f"and at least {min_deviation:g} min off"
+            + (" (the Quality Check page's defaults)" if defaults else "")
+        )
+        figure = RetentionTimePlotterService.plot_model_fit(result.species, group)
+        return LCResult(figure, result.species, result)
 
     def available_classes(self) -> List[str]:
         """Lipid classes present in the data."""

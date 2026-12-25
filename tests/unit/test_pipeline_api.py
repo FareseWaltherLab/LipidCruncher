@@ -485,6 +485,25 @@ class TestExperimentContextReachesTheModel:
         assert "<experiment>" in sent
         assert "WT" in sent and "KO" in sent
 
+    def test_qc_note_reaches_the_model(self, df, experiment, monkeypatch):
+        """A QC-filtered import tells the AI what the Quality Check removed."""
+        from app.workflows.ai_chat import AIChatWorkflow
+        from app.services.ai_chat import ai_client
+
+        stream = canned_stream("ok")
+        monkeypatch.setattr(ai_client.AIClientService, "stream_tool_loop", stream)
+        note = "The Quality Check removed 12 species flagged by the retention time check."
+        finish(AIChatWorkflow.stream_data_questions_message(
+            user_message="how many lipids are there?",
+            session=AIChatWorkflow.start_data_questions_session(df),
+            source_df=df,
+            experiment=experiment,
+            qc_note=note,
+        ))
+        sent = stream.calls[-1]["messages"][-1]["content"]
+        assert f"QC-filtered data. {note}" in sent
+        assert "not in the data" in sent
+
     def test_prompt_forbids_ending_a_turn_on_introspection(self):
         from app.services.ai_chat.prompt_templates import (
             data_questions_system_prompt,
@@ -688,7 +707,7 @@ class TestPlotsReachTheSandbox:
                    "lc.pie_charts", "lc.combine_pies",
                    "lc.fatty_acid_composition", "lc.lipid_distribution",
                    "lc.condition_colors", "lc.regroup",
-                   "lc.internal_standards"):
+                   "lc.internal_standards", "lc.rt_check"):
             assert fn in prompt, f"{fn} missing from prompt catalog"
 
 
@@ -1195,3 +1214,49 @@ class TestRegroup:
         assert set(res.result_df.loc[res.result_df["significant"],
                                      "LipidMolec"]) == PLANTED
         assert any("regrouped" in m for m in res.methods)
+
+
+class TestRtCheck:
+    """lc.rt_check is the Quality Check page's retention time check."""
+
+    @pytest.fixture
+    def rt_lc(self, experiment):
+        return PipelineAPI(ref.load_rt_trend(), experiment)
+
+    def _flagged(self, result):
+        return set(result.data.loc[result.data["Flagged"], "LipidMolec"])
+
+    def test_flags_the_planted_species_at_the_pages_defaults(self, rt_lc):
+        from app.workflows.quality_check import QualityCheckWorkflow
+        result = rt_lc.rt_check()
+        assert self._flagged(result) == set(ref.RT_OFF_TREND)
+        page = QualityCheckWorkflow.check_retention_time_model(ref.load_rt_trend(), 3.0, 0.2)
+        assert self._flagged(result) == set(page.flagged_lipids)
+        assert "the Quality Check page's defaults" in rt_lc.methods_used[-1]
+
+    def test_settings_are_honoured(self, rt_lc):
+        assert self._flagged(rt_lc.rt_check(min_deviation=0.5)) == {"PC 34:2", "PC 38:4"}
+        assert "0.5 min" in rt_lc.methods_used[-1]
+        assert "defaults" not in rt_lc.methods_used[-1]
+
+    def test_figure_and_groups(self, rt_lc):
+        result = rt_lc.rt_check(group="PE")
+        assert result.figure.layout.title.text == "PE"
+        assert list(result.raw.groups["Group"]) == ["PC", "PE"]
+
+    def test_without_retention_times_says_why(self, lc):
+        with pytest.raises(ValueError, match="no retention times"):
+            lc.rt_check()
+
+    def test_crosses_the_process_boundary(self, rt_lc):
+        from app.services.ai_chat.sandbox import SandboxService
+        res = SandboxService.execute(
+            "r = lc.rt_check()\n"
+            "fig = r.figure\n"
+            "result_df = r.data[r.data['Flagged']].merge(r.raw.groups, on='Group')",
+            ref.load_rt_trend(), lc=rt_lc,
+        )
+        assert res.success, res.error_message
+        assert res.figure is not None
+        assert set(res.result_df["LipidMolec"]) == set(ref.RT_OFF_TREND)
+

@@ -92,6 +92,10 @@ def load_dataset(name: str):
         return ref.load_single_ko(), ExperimentConfig(
             conditions_list=["WT", "KO"], number_of_samples_list=[3, 1],
         )
+    if name == C.RT_TREND:
+        return ref.load_rt_trend(), ExperimentConfig(
+            conditions_list=["WT", "KO"], number_of_samples_list=[3, 3],
+        )
     if name in _UPLOADS:
         # Raw, pre-Generic data: the Transform tab needs no experiment.
         return _UPLOADS[name](), None
@@ -103,9 +107,22 @@ def load_dataset(name: str):
     raise KeyError(f"Unknown dataset {name!r}")
 
 
+def _skyline_isomers() -> pd.DataFrame:
+    """make_skyline_long with a second peak for PC(31:1), PC(33:1) and
+    PC(35:1): the same adduct, 1.5 min later, Peak Rank 2, a third of the
+    first peak's area."""
+    df = make_skyline_long()
+    again = df[df["Molecule"].isin(["PC(31:1)", "PC(33:1)", "PC(35:1)"])].copy()
+    again["Retention Time"] += 1.5
+    again["Peak Rank"] = 2
+    again["Area"] = (again["Area"] / 3).round(1)
+    return pd.concat([df, again], ignore_index=True)
+
+
 # Uploads for the Transform tab, which needs no experiment.
 _UPLOADS = {
     C.SKYLINE_LONG: make_skyline_long,
+    C.SKYLINE_ISOMERS: _skyline_isomers,
     C.AREA_HEIGHT: ref.load_area_height,
     C.TRANSPOSED: ref.load_transposed,
     C.TEXT_NUMBERS: ref.load_text_numbers,

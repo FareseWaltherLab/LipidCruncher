@@ -171,11 +171,7 @@ def display_ai_studio_page() -> None:
                 "chat_studio_pipeline_source"
             )
             if pipeline_source == 'qc_filtered':
-                file_label = (
-                    "QC-filtered data from main pipeline "
-                    "(normalized, high-CoV lipids and PCA-removed samples "
-                    "excluded)"
-                )
+                file_label = "QC-filtered data from main pipeline (normalized)"
             elif pipeline_source == 'normalized':
                 file_label = "Normalized data from main pipeline"
             elif pipeline_source == 'raw':
@@ -190,9 +186,14 @@ def display_ai_studio_page() -> None:
             if blocked:
                 render_standard_format_advisory_main(file_label)
             else:
+                qc_note = (
+                    st.session_state.get("chat_studio_qc_note")
+                    if pipeline_source == 'qc_filtered' else None
+                )
                 st.success(
                     f"**{file_label}** — {len(studio_df_original)} rows, "
                     f"{len(studio_df_original.columns)} columns."
+                    + (f" {qc_note}" if qc_note else "")
                 )
                 with st.expander("Data Preview", expanded=False):
                     st.dataframe(preview_df.head(10), width='stretch')

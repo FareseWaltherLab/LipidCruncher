@@ -47,6 +47,8 @@ TEXT_NUMBERS = "text_numbers"    # '100,000.5' and 'N/A' as text
 DUPLICATE_ADDUCTS = "duplicate_adducts"  # 4 lipids listed once per adduct
 LONG_PLAIN = "long_plain"        # one row per lipid and sample, not Skyline's names
 TECH_REPS = "tech_reps"          # every sample injected twice (_a, _b)
+RT_TREND = "rt_trend"          # PC and PE on their RT trends, 3 species planted late
+SKYLINE_ISOMERS = "skyline_isomers"  # Skyline long, 3 lipids with a second peak at a later RT
 
 
 @dataclass(frozen=True)
@@ -153,6 +155,12 @@ VOLCANO = dict(test_type="parametric", correction="uncorrected")
 def _significant(table: pd.DataFrame, key: str, value: str = "p_value") -> pd.Series:
     """The rows ``lc`` marks significant, as ``key`` -> ``value``."""
     return table[table["significant"]].set_index(key)[value]
+
+
+def _rt_flagged(result) -> pd.Series:
+    """lc.rt_check's flagged species, keyed by name, valued by deviation."""
+    flagged = result.data[result.data["Flagged"]]
+    return flagged.set_index("LipidMolec")["Deviation"]
 
 
 def _partners(table: pd.DataFrame, lipid: str, value: str) -> pd.Series:
@@ -418,6 +426,35 @@ CASES = (
             "Background, Peak Rank... as samples, and the AI was told to "
             "use that. 15 lipids, one column per replicate (12), Area values."
         ),
+    ),
+
+    EvalCase(
+        id="transform_isomer_peaks_asks",
+        question="Transform my data to the generic format.",
+        dataset=SKYLINE_ISOMERS,
+        tab="transform",
+        expect_mentions=("peak|isomer", "retention time|RT", "sum|total"),
+        forbid_mentions=(r"which adduct",),
+        note=(
+            "2026-12-25, Wei: repeated rows were separate peaks of one sum "
+            "composition (chains not resolved), same adduct, another "
+            "retention time. The AI was told repeats are adducts and failed "
+            "until she explained. It must say they are peaks and offer to "
+            "sum them or keep them apart, not ask about adducts."
+        ),
+    ),
+    EvalCase(
+        id="transform_isomer_peaks_summed",
+        question=(
+            "Transform my data to the generic format. Some lipids have two "
+            "peaks because their chains are not resolved: sum each lipid's "
+            "peaks."
+        ),
+        dataset=SKYLINE_ISOMERS,
+        tab="transform",
+        expect_table=lambda df: df.groupby(["Molecule", "Replicate"], as_index=False)[
+            "Area"].sum().pipe(_pivot, "Molecule", "Replicate", "Area"),
+        note="What Wei asked for once she had explained: the peaks summed.",
     ),
 
     # ---- Usability: plain questions must still answer cleanly ----------
@@ -835,6 +872,44 @@ _ANALYSIS_FAMILIES = (
         expect=("table",),
         pipeline_table=lambda lc: lc.class_summary().set_index("ClassKey")["n_species"],
         note="872 species: any way of counting is fine, the counts are not.",
+    ),
+
+    # -- rt_check
+    EvalCase(
+        id="rt_check_flagged",
+        family="rt_check", variant="default",
+        question=(
+            "Run the retention time consistency check and list the flagged "
+            "species with how many minutes each is off its class's trend."
+        ),
+        dataset=RT_TREND,
+        expect_lc=("lc.rt_check",),
+        expect=("table",),
+        pipeline_table=lambda lc: _rt_flagged(lc.rt_check()),
+        note="The Quality Check page's defaults: 3 robust SD and 0.2 min.",
+    ),
+    EvalCase(
+        id="rt_check_plain",
+        family="rt_check", variant="plain",
+        question="Do any of my lipids come off the column at an odd time for their class?",
+        dataset=RT_TREND,
+        expect_lc=("lc.rt_check",),
+        expect=("table",),
+        pipeline_table=lambda lc: _rt_flagged(lc.rt_check()).index,
+        note="Everyday words for the retention time check; the three planted species.",
+    ),
+    EvalCase(
+        id="rt_check_half_minute",
+        family="rt_check", variant="option",
+        question=(
+            "Which species are at least half a minute off their class's "
+            "retention time trend? Keep the check's usual SD threshold."
+        ),
+        dataset=RT_TREND,
+        expect_lc=("lc.rt_check",),
+        expect=("table",),
+        pipeline_table=lambda lc: _rt_flagged(lc.rt_check(min_deviation=0.5)),
+        note="min_deviation=0.5 leaves out PE 36:2 (0.4 min late).",
     ),
 
     # -- correlations

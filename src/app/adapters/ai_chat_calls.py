@@ -109,6 +109,7 @@ class AIChatCalls:
             raw_import=(
                 st.session_state.get('chat_studio_pipeline_source') == 'raw'
             ),
+            qc_note=st.session_state.get('chat_studio_qc_note'),
             palette=st.session_state.get(
                 'condition_palette', DEFAULT_CONDITION_PALETTE,
             ),

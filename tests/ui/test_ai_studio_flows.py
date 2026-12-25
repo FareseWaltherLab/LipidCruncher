@@ -37,10 +37,12 @@ def _ok(at):
     assert not at.exception, at.exception
 
 
-def _to_quality_check():
+def _to_quality_check(data_format=None):
     at = AppTest.from_file(MAIN_APP, default_timeout=DEFAULT_TIMEOUT)
     at.session_state['page'] = PAGE_APP
     at.run()
+    if data_format is not None:
+        at.sidebar.selectbox[0].set_value(data_format).run()
     at.sidebar.button(key='load_sample').click().run()
     at.sidebar.checkbox(key='confirm_checkbox').check().run()
     at.radio(key='norm_method_selection').set_value('None (pre-normalized data)').run()
@@ -120,6 +122,38 @@ class TestImportAfterSidebarChange:
         assert at.session_state['chat_studio_normalization'] == method
         _import(at, 'Raw uploaded data (from pipeline)')
         assert at.session_state['chat_studio_normalization'] == 'none'
+
+
+class TestQcFilteredImportSaysWhatQcRemoved:
+    """The QC-filtered import is the data after every Quality Check removal,
+    the retention time check's included; the page and the AI are told
+    which removals ran."""
+
+    def test_nothing_removed(self):
+        at = _to_quality_check()
+        _open_studio(at)
+        _import(at, 'QC-filtered data (from pipeline)')
+        note = at.session_state['chat_studio_qc_note']
+        assert note == "The Quality Check removed no lipids or samples."
+        assert any(note in s.value for s in at.success)
+
+    def test_retention_time_removals(self):
+        at = _to_quality_check('LipidSearch')
+        at.radio(key='rt_check_filter_choice').set_value('Yes').run()
+        _ok(at)
+        removed = at.session_state['qc_rt_check_removed']
+        assert removed
+        _open_studio(at)
+        _import(at, 'QC-filtered data (from pipeline)')
+        assert at.session_state['chat_studio_qc_note'] == (
+            f"The Quality Check removed {len(removed)} species flagged by the "
+            "retention time check."
+        )
+        studio = at.session_state['chat_studio_df']
+        assert 'BaseRt' in studio.columns  # so lc.rt_check runs on it
+        assert not set(removed) & set(studio['LipidMolec'])
+        _import(at, 'Normalized data (from pipeline)')
+        assert at.session_state['chat_studio_qc_note'] is None
 
 
 OWN_CSV = (

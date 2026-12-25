@@ -57,6 +57,9 @@ class AIStudioState:
     # Your Data tells the AI when the data are 'raw', so its answers and
     # figures say so; Transform is pointless for the processed imports.
     chat_studio_pipeline_source: Optional[str] = None
+    # For a QC-filtered import: what the Quality Check left out, which the
+    # page shows and Ask Your Data tells the AI.
+    chat_studio_qc_note: Optional[str] = None
     # Detected format string (DataFormat.value) for the uploaded file.
     # Used to block the AI Studio flow when a known standard format
     # (LipidSearch, MS-DIAL) is uploaded directly — those should be
@@ -84,7 +87,8 @@ AI_STUDIO_KEYS = dict(
         'chat_questions_outputs',
         'chat_studio_df', 'chat_studio_df_original', 'chat_studio_experiment',
         'chat_studio_df_converted',
-        'chat_studio_pipeline_source', 'chat_studio_detected_format',
+        'chat_studio_pipeline_source', 'chat_studio_qc_note',
+        'chat_studio_detected_format',
         'chat_studio_sample_columns_original',
         'chat_studio_sample_columns_renamed',
     }),
@@ -236,6 +240,7 @@ class AIStudioAdapter:
         st.session_state.chat_studio_upload_kept = False
         st.session_state.chat_studio_experiment = None
         st.session_state.chat_studio_pipeline_source = None
+        st.session_state.chat_studio_qc_note = None
         st.session_state.chat_studio_normalization = None
         st.session_state.chat_studio_bqc_label = None
         st.session_state.chat_studio_detected_format = None
@@ -307,8 +312,9 @@ class AIStudioAdapter:
         ('qc_filtered', 'normalized', 'raw'); None where there is none yet."""
         processing = st.session_state.get("processing_frame")
         return {
-            # The Quality Check module's output: normalized data with high-CoV
-            # lipids dropped and any PCA-flagged samples removed. Only present
+            # The Quality Check module's output: normalized data without the
+            # lipids its CoV filter and retention time check removed and the
+            # samples removed after PCA. Only present
             # once the user has visited Module 2. It carries its own experiment
             # because sample removal renumbers the survivors (see
             # SessionState.qc_experiment).
@@ -351,6 +357,19 @@ class AIStudioAdapter:
         st.session_state.chat_studio_df_original = imported
         st.session_state.chat_studio_file_id = "_pipeline_import"
         st.session_state.chat_studio_pipeline_source = source_key
+        if source_key == 'qc_filtered':
+            state = st.session_state
+            cov_applied = (
+                state.get('qc_input_bqc_label') is not None
+                and state.get('_preserved_bqc_filter_choice') == "Yes"
+            )
+            state.chat_studio_qc_note = AIStudioWorkflow.qc_import_note(
+                cov_threshold=state.get('qc_cov_threshold') if cov_applied else None,
+                cov_kept=len(state.get('bqc_lipids_to_keep') or []) if cov_applied else 0,
+                rt_removed=len(state.get('qc_rt_check_removed') or []),
+                rt_kept=len(state.get('qc_rt_check_kept') or []),
+                samples_removed=len(state.get('qc_samples_removed') or []),
+            )
         st.session_state.chat_studio_normalization = normalization
         if pipeline_experiment is not None:
             st.session_state.chat_studio_experiment = pipeline_experiment
@@ -364,8 +383,8 @@ class AIStudioAdapter:
         # branch because:
         #   • Normalized imports already have intensity[*]/concentration[*]
         #     columns matching the experiment.
-        #   • QC-filtered imports are the normalized frame minus high-CoV
-        #     lipids and PCA-removed samples, and pipeline_experiment is the
+        #   • QC-filtered imports are the normalized frame minus the lipids
+        #     and samples Quality Check removed, and pipeline_experiment is the
         #     QC-updated config, so the columns still match.
         #   • Raw imports use `standardized_df`, which has the same column
         #     rename applied, so auto-detection finds intensity[*] too.

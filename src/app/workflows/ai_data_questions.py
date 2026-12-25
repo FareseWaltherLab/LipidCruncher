@@ -343,6 +343,7 @@ class DataQuestionsWorkflow:
         normalization: Optional[str] = None,
         raw_import: bool = False,
         palette: str = DEFAULT_CONDITION_PALETTE,
+        qc_note: Optional[str] = None,
     ):
         """Handle one user message in the Ask Your Data chat.
 
@@ -352,8 +353,9 @@ class DataQuestionsWorkflow:
         ``DataQuestionsStepResult``; ``finalize(on_answer=...)`` also
         streams the written answer to ``on_answer``. ``normalization`` is the main
         pipeline's method for imported data (None for an upload);
-        ``raw_import`` marks the main pipeline's raw data. ``palette`` is
-        the sidebar's condition color scheme, for ``lc``'s figures.
+        ``raw_import`` marks the main pipeline's raw data; ``qc_note`` says
+        what the Quality Check left out of a QC-filtered import. ``palette``
+        is the sidebar's condition color scheme, for ``lc``'s figures.
         """
         if ai_config is None:
             ai_config = AIConfig()
@@ -367,7 +369,7 @@ class DataQuestionsWorkflow:
         exp_context = build_experiment_context(experiment, bqc_label)
         if exp_context:
             context = f"{context}\n\n{exp_context}"
-        values = build_values_context(normalization, raw_import)
+        values = build_values_context(normalization, raw_import, qc_note)
         context = f"{context}\n\n{values}"
         augmented_message = f"{context}\n\n{user_message}"
         history = session.to_api_messages()[:-1]

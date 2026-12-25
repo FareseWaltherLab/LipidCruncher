@@ -270,3 +270,25 @@ class TestImportedNormalization:
         assert W.imported_normalization('normalized', None) is None
         assert W.imported_normalization(
             'normalized', self._result('protein', success=False)) is None
+
+
+class TestQcImportNote:
+
+    def test_nothing_removed(self):
+        assert W.qc_import_note(None, 0, 0, 0, 0) == (
+            "The Quality Check removed no lipids or samples."
+        )
+
+    def test_every_removal_named(self):
+        assert W.qc_import_note(30, 2, 12, 1, 1) == (
+            "The Quality Check removed lipids with BQC CoV ≥ 30% (except 2 kept "
+            "by choice); 12 species flagged by the retention time check (except "
+            "1 kept by choice); 1 sample after PCA."
+        )
+
+    def test_retention_time_only(self):
+        assert W.qc_import_note(None, 0, 5, 0, 2) == (
+            "The Quality Check removed 5 species flagged by the retention time "
+            "check; 2 samples after PCA."
+        )
+

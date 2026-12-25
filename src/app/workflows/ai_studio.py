@@ -130,6 +130,42 @@ class AIStudioWorkflow:
         return experiment, bqc_label
 
     @staticmethod
+    def qc_import_note(
+        cov_threshold: Optional[float],
+        cov_kept: int,
+        rt_removed: int,
+        rt_kept: int,
+        samples_removed: int,
+    ) -> str:
+        """What the Quality Check left out of a QC-filtered import, for the
+        AI and the user.
+
+        Args:
+            cov_threshold: The BQC CoV threshold when its filter removed
+                lipids, else None.
+            cov_kept: High-CoV lipids the user kept.
+            rt_removed, rt_kept: Species the retention time check removed,
+                and flagged species the user kept.
+            samples_removed: Samples removed after PCA.
+        """
+        removed = []
+        if cov_threshold is not None:
+            removed.append(
+                f"lipids with BQC CoV ≥ {cov_threshold:g}%"
+                + (f" (except {cov_kept} kept by choice)" if cov_kept else "")
+            )
+        if rt_removed:
+            removed.append(
+                f"{rt_removed} species flagged by the retention time check"
+                + (f" (except {rt_kept} kept by choice)" if rt_kept else "")
+            )
+        if samples_removed:
+            removed.append(f"{samples_removed} sample{'s' if samples_removed != 1 else ''} after PCA")
+        if not removed:
+            return "The Quality Check removed no lipids or samples."
+        return "The Quality Check removed " + "; ".join(removed) + "."
+
+    @staticmethod
     def imported_normalization(source_key: str, normalization_result) -> Optional[str]:
         """The normalization method behind a pipeline import, for the AI's
         description of the values: 'none' for the raw frame, the method of

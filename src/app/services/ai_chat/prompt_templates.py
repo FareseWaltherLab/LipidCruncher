@@ -78,10 +78,13 @@ def build_experiment_context(experiment, bqc_label: Optional[str] = None) -> str
     return "\n".join(lines)
 
 
-def build_values_context(normalization: Optional[str], raw_import: bool = False) -> str:
+def build_values_context(
+    normalization: Optional[str], raw_import: bool = False, qc_note: Optional[str] = None,
+) -> str:
     """Say what the sample values are, from the main pipeline's
     normalization method (None: an upload LipidCruncher did not normalize),
-    and whether they are the pipeline's raw data (``raw_import``).
+    whether they are the pipeline's raw data (``raw_import``), and what the
+    Quality Check left out of a QC-filtered import (``qc_note``).
 
     The column names cannot say it: protein-only normalization also writes
     ``concentration[...]`` columns, and its values are not molar.
@@ -102,6 +105,10 @@ def build_values_context(normalization: Optional[str], raw_import: bool = False)
         units += ("\nThese are the main pipeline's raw data, imported before "
                   "cleaning, zero filtering and normalization: say so in the "
                   "answer and in any figure's title.")
+    if qc_note:
+        units += (f"\nThese are the main pipeline's QC-filtered data. {qc_note} "
+                  "Lipids and samples it removed are not in the data; say so "
+                  "when a question asks about them.")
     return f"<values>\n{units}\n</values>"
 
 
@@ -160,6 +167,19 @@ describe positive and negative pairs separately, never average signed `r`.
 - `lc.internal_standards()` → DataFrame (`LipidMolec`, `ClassKey`) of the lipids \
 LipidCruncher's own patterns mark as internal standards (deuterium labels, ISTD, SPLASH, \
 ...). Use it rather than copying the patterns.
+- `lc.rt_check(threshold=3, min_deviation=0.2, group=None)` → the Quality Check's Retention \
+Time Consistency Check. Within a lipid class, retention time rises with carbons and falls \
+with double bonds; a species far from its class's trend, judged against the trend fitted \
+without it, may be misidentified. Returns `.figure` (observed vs. predicted retention time, \
+flagged species in red), `.data` (one row per species with a retention time: `LipidMolec`, \
+`ClassKey`, `Group`, `BaseRt`, `PredictedRt`, `Deviation` in minutes, `Score` in robust SD, \
+`Flagged`, `LowSignal`) and `.raw.groups` (per class: the trend fitted, its `Spread`, or why \
+it was not modelled). Flagged = more than `threshold` robust SD **and** at least \
+`min_deviation` minutes off, the page's defaults. Needs a `BaseRt` column (LipidSearch and \
+MS-DIAL data from the main pipeline). Use it for any "which species elute at an odd time / \
+look misidentified by retention time" question. A flag is a reason to review, not proof; \
+species with the same carbons and double bonds get the same prediction, and a low-signal \
+flag may come from an imprecise faint peak.
 
 **Standard plots — these return LipidCruncher's *own* figures**, identical to the app's
 analysis pages, so prefer them over drawing your own. Each returns an object with `.figure`
@@ -531,15 +551,29 @@ def build_long_layout_context(layout) -> str:
     ]
     if layout.repeated_pairs:
         lipid, sample = layout.repeated_example
+        differ = (
+            ", ".join(f"`{c}`" for c in layout.repeated_differ)
+            if layout.repeated_differ else "none of the other columns"
+        )
         parts.append(
             f"\n**{layout.repeated_pairs} lipid–sample pairs have more than "
-            f"one row** (e.g. `{lipid}` in `{sample}`): the same lipid "
-            "measured as another adduct, transition or polarity, on a "
-            "different signal scale. `pivot` refuses them. Never sum, "
-            "average or silently keep one of them (`pivot_table` averages "
-            "by default; `aggfunc='first'` keeps whichever row comes "
-            "first): ask the user which rows to keep (for example one "
-            "adduct), unless they have said."
+            f"one row** (e.g. `{lipid}` in `{sample}`); between the repeated "
+            f"rows, {differ} "
+            f"{'differs' if len(layout.repeated_differ) == 1 else 'differ'}. "
+            "`pivot` refuses them. Why the lipid "
+            "repeats decides what to do:\n"
+            "- Another adduct, precursor, transition or polarity: the same "
+            "lipid on a different signal scale. Never sum or average them; "
+            "ask which rows to keep (for example one adduct).\n"
+            "- The same adduct at another retention time: separate peaks "
+            "sharing one name, usually isomers whose chains are not "
+            "resolved. Summing gives the total for that composition; keeping "
+            "one row per peak, named with its retention time, keeps the "
+            "isomers apart. Say this and ask which they want.\n"
+            "Never choose silently (`pivot_table` averages by default; "
+            "`aggfunc='first'` keeps whichever row comes first), and do not "
+            "ask about adducts when only the retention time differs. Once "
+            "the user has said, do it."
         )
     parts.append(
         "\nWhen generating transformation code, use these assignments "

@@ -198,6 +198,31 @@ def load_single_ko() -> pd.DataFrame:
     return load_canonical().drop(columns=["concentration[s5]", "concentration[s6]"])
 
 
+# Species planted off their class's retention time trend in load_rt_trend,
+# and by how many minutes.
+RT_OFF_TREND = {"PC 34:2": 3.0, "PC 38:4": 1.0, "PE 36:2": 0.4}
+
+
+def load_rt_trend() -> pd.DataFrame:
+    """30 PC and 20 PE species whose retention times follow their class's
+    trend (0.6 min per carbon, -0.9 per double bond, PE a minute earlier,
+    noise 0.05 min), except RT_OFF_TREND, which elute late by 3, 1 and 0.4
+    min. WT s1-s3, KO s4-s6, as concentrations."""
+    rng = np.random.default_rng(0)
+    rows = []
+    for cls, carbons, offset in (("PC", range(30, 42, 2), 0.0), ("PE", range(32, 40, 2), -1.0)):
+        for c in carbons:
+            for d in range(5):
+                rows.append((f"{cls} {c}:{d}", cls, 0.6 * c - 0.9 * d + offset))
+    df = pd.DataFrame(rows, columns=["LipidMolec", "ClassKey", "BaseRt"])
+    df["BaseRt"] += rng.normal(0, 0.05, len(df))
+    df["BaseRt"] += df["LipidMolec"].map(RT_OFF_TREND).fillna(0.0)
+    df["CalcMass"] = rng.uniform(600, 900, len(df))
+    for i in range(1, 7):
+        df[f"concentration[s{i}]"] = rng.uniform(500, 5000, len(df))
+    return df
+
+
 # ---- Uploads for Transform to Generic, built from the canonical values ---
 
 _SAMPLE_NAMES = ["WT1", "WT2", "WT3", "KO1", "KO2", "KO3"]
