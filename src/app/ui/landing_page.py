@@ -189,9 +189,28 @@ def _display_call_to_action() -> None:
 
 def _display_whats_new() -> None:
     """Display the What's New changelog section."""
-    st.markdown("#### ✨ What's New in Version 1.5 (November 24, 2026)")
+    st.markdown("#### ✨ What's New in Version 1.6 (December 25, 2026)")
 
     with st.expander("New Features & Improvements", expanded=False):
+        st.markdown("""
+        ### Major Features
+        - **Retention Time Consistency Check**: For LipidSearch and MS-DIAL data, the Quality
+          Check fits each lipid class's retention time trend (later with more carbons, earlier
+          with more double bonds) and flags species far from it, which may be misidentified.
+          Ether, plasmalogen and hydroxylated species get their own trends. Flagged species
+          are only marked unless you choose to remove them, and you can keep any you trust.
+          Flags in the weakest quarter by abundance are marked low signal
+        - **Flags on the Retention Time Plots**: In Individual Mode, flagged species are drawn
+          in red on each class's retention time vs. mass plot
+
+        ### UI/UX Improvements
+        - **One Retention Time Section**: The retention time vs. mass plots and the new check
+          share the Retention Time Analysis panel
+        - **In the Reports**: The PDF report gets a page for the check, and species it removed
+          or you kept are listed with the other filter changes in the PDF and LSI reports
+        """)
+
+    with st.expander("Version 1.5 (November 24, 2026)", expanded=False):
         st.markdown("""
         ### Major Features
         - **Individual Lipid Panels**: A new species-level analysis, right after the Volcano
