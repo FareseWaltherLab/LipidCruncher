@@ -154,6 +154,78 @@ class TestCheck:
 
 
 # =============================================================================
+# Leave-one-out
+# =============================================================================
+
+class TestLeaveOneOut:
+    def test_edge_species_cannot_pull_the_trend_toward_itself(self):
+        # PC 48:2 sits alone beyond the class, 0.6 min late. Fitted with it,
+        # the trend bent toward it (1.2 SD, not flagged); fitted without it,
+        # it is 3.7 SD off.
+        df = pd.concat([
+            _class_df('PC', PC_COMPOSITIONS, _pc, noise=0.05, seed=5),
+            _class_df('PC', [(48, 2)], lambda c, d: _pc(c, d) + 0.6, noise=0),
+        ])
+        result = RetentionTimeModelService.check(df)
+        assert result.flagged_lipids == ['PC 48:2']
+        assert _row(result, 'PC 48:2')['Deviation'] == pytest.approx(0.6, abs=0.15)
+
+    def test_prediction_matches_refitting_without_the_species(self):
+        df = _class_df('PC', PC_COMPOSITIONS, _pc, noise=0.05, seed=3)
+        result = RetentionTimeModelService.check(df)
+        for lipid in ('PC 30:0', 'PC 36:2', 'PC 40:4'):
+            without = RetentionTimeModelService.check(df[df['LipidMolec'] != lipid])
+            # The refit without it never sees the species, so predict it from
+            # a copy whose retention time is too far off to carry any weight.
+            probe = pd.concat([
+                df[df['LipidMolec'] != lipid],
+                df[df['LipidMolec'] == lipid].assign(BaseRt=1000.0),
+            ])
+            refit = _row(RetentionTimeModelService.check(probe), lipid)['PredictedRt']
+            assert without.flagged_lipids == []
+            assert _row(result, lipid)['PredictedRt'] == pytest.approx(refit, abs=0.02)
+
+    def test_edge_species_on_the_trend_is_not_flagged(self):
+        # Its prediction without it is an extrapolation; the score allows for that.
+        for seed in range(10):
+            df = pd.concat([
+                _class_df('PC', PC_COMPOSITIONS, _pc, noise=0.05, seed=seed),
+                _class_df('PC', [(48, 2)], _pc, noise=0.05, seed=100 + seed),
+            ])
+            assert 'PC 48:2' not in RetentionTimeModelService.check(df).flagged_lipids
+
+
+# =============================================================================
+# Low signal
+# =============================================================================
+
+class TestLowSignal:
+    def _with_abundance(self, prefix):
+        df = _class_df('PC', PC_COMPOSITIONS, _pc)
+        # Abundance rises down the table: the first quarter is the weakest.
+        for s in (1, 2):
+            df[f'{prefix}[s{s}]'] = np.arange(1, len(df) + 1) * 100.0
+        return df
+
+    @pytest.mark.parametrize('prefix', ['concentration', 'intensity'])
+    def test_weakest_quarter_is_marked(self, prefix):
+        df = self._with_abundance(prefix)
+        species = RetentionTimeModelService.check(df).species
+        weakest = df['LipidMolec'].iloc[:int(np.ceil(0.25 * len(df)))]
+        assert set(species.loc[species['LowSignal'], 'LipidMolec']) == set(weakest)
+
+    def test_concentration_is_read_before_intensity(self):
+        df = self._with_abundance('intensity')
+        df['concentration[s1]'] = np.arange(len(df), 0, -1) * 100.0  # reversed
+        species = RetentionTimeModelService.check(df).species
+        assert species.set_index('LipidMolec').loc[df['LipidMolec'].iloc[-1], 'LowSignal']
+
+    def test_no_sample_columns_marks_nothing(self):
+        species = RetentionTimeModelService.check(_class_df('PC', PC_COMPOSITIONS, _pc)).species
+        assert not species['LowSignal'].any()
+
+
+# =============================================================================
 # What is not modelled
 # =============================================================================
 

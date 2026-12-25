@@ -13,6 +13,12 @@ from the rest of their class, so each such subclass gets its own trend.
 Species with the same carbons and double bonds sit at the same prediction,
 so this check cannot tell them apart.
 
+Each species is judged against its class's trend fitted without it, so a
+species at the edge of its class cannot pull the trend toward itself; its
+score allows for that prediction being an extrapolation.
+Flagged species in the weakest quarter by mean abundance are marked low
+signal: a faint peak's apex, and so its retention time, is less precise.
+
 Pure business logic - no Streamlit dependencies.
 """
 import re
@@ -49,6 +55,15 @@ MIN_SPECIES = 7
 QUADRATIC_FROM = 20
 INTERACTION_FROM = 60
 
+# Species in this lowest fraction of mean abundance (over every species with
+# a retention time) are marked low signal.
+LOW_SIGNAL_QUANTILE = 0.25
+
+# Leave-one-out divides a deviation by (1 - leverage). A species that alone
+# pins down part of the trend has leverage near 1; capping the divisor keeps
+# its deviation from growing without bound.
+_MIN_LOO_DIVISOR = 0.05
+
 _SPHINGOID_HYDROXYLS = {'m': 1, 'd': 2, 't': 3}
 
 # The group of species whose name has no carbons:double bonds (Ch, CoQ9).
@@ -61,10 +76,14 @@ class RetentionTimeModelResult:
 
     Attributes:
         species: One row per species with a retention time: LipidMolec,
-            ClassKey, Group, Carbons, DoubleBonds, BaseRt, PredictedRt,
-            Deviation (observed - predicted, minutes), Score (deviation in
-            robust standard deviations) and Flagged. Species whose group was
-            not modelled have no prediction and are never flagged.
+            ClassKey, Group, Carbons, DoubleBonds, BaseRt, PredictedRt
+            (from the class's trend fitted without the species), Deviation
+            (observed - predicted, minutes), Score (deviation in robust
+            standard deviations, wider for a species at the edge of its
+            class, whose prediction is an extrapolation), Flagged and LowSignal (mean abundance in
+            the lowest LOW_SIGNAL_QUANTILE; False without sample columns).
+            Species whose group was not modelled have no prediction and are
+            never flagged.
         groups: One row per group: Group, Species, Model (the terms
             fitted, empty when not modelled), Spread (robust standard
             deviation of the deviations, minutes), Flagged and Note (why a
@@ -121,7 +140,9 @@ class RetentionTimeModelService:
         """Fit each group's retention time trend and flag outlying species.
 
         Args:
-            df: DataFrame with LipidMolec, ClassKey and BaseRt columns.
+            df: DataFrame with LipidMolec, ClassKey and BaseRt columns, and
+                optionally the per-sample concentration[...] or intensity[...]
+                columns the low-signal mark is read from.
             threshold: Flag at this many robust standard deviations.
             min_deviation: ... and only when at least this many minutes off.
 
@@ -135,10 +156,17 @@ class RetentionTimeModelService:
             if col not in df.columns:
                 raise ValueError(f"Missing required column: {col}")
 
-        species = df.loc[df['BaseRt'].notna(), ['LipidMolec', 'ClassKey', 'BaseRt']]
+        has_rt = df['BaseRt'].notna()
+        species = df.loc[has_rt, ['LipidMolec', 'ClassKey', 'BaseRt']]
         if species.empty:
             raise ValueError("No species has a retention time")
         species = species.reset_index(drop=True)
+        abundance = _mean_abundance(df.loc[has_rt])
+        if abundance is None:
+            species['LowSignal'] = False
+        else:
+            abundance = abundance.reset_index(drop=True)
+            species['LowSignal'] = abundance <= abundance.quantile(LOW_SIGNAL_QUANTILE)
         parsed = species['LipidMolec'].map(FACHPlotterService.parse_carbon_db)
         species['Carbons'] = [p[0] for p in parsed]
         species['DoubleBonds'] = [p[1] for p in parsed]
@@ -147,6 +175,7 @@ class RetentionTimeModelService:
             for name, cls in zip(species['LipidMolec'], species['ClassKey'])
         ]
         species['PredictedRt'] = np.nan
+        species['ScoreSpread'] = np.nan
 
         groups = []
         unparsed = species['Carbons'].isna()
@@ -161,15 +190,13 @@ class RetentionTimeModelService:
             if note:
                 groups.append(_group_row(group, len(members), note=note))
                 continue
-            predicted, spread, terms = _fit(members)
+            predicted, spread, terms, score_spread = _fit(members)
             species.loc[members.index, 'PredictedRt'] = predicted
+            species.loc[members.index, 'ScoreSpread'] = score_spread
             groups.append(_group_row(group, len(members), model=terms, spread=spread))
 
         species['Deviation'] = species['BaseRt'] - species['PredictedRt']
-        spreads = species['Group'].map(
-            {g['Group']: g['Spread'] for g in groups}
-        ).astype(float)
-        species['Score'] = species['Deviation'] / spreads
+        species['Score'] = species['Deviation'] / species['ScoreSpread']
         species['Flagged'] = (
             (species['Score'].abs() > threshold)
             & (species['Deviation'].abs() >= min_deviation)
@@ -181,10 +208,20 @@ class RetentionTimeModelService:
         ).fillna(0).astype(int)
         species = species[[
             'LipidMolec', 'ClassKey', 'Group', 'Carbons', 'DoubleBonds',
-            'BaseRt', 'PredictedRt', 'Deviation', 'Score', 'Flagged',
+            'BaseRt', 'PredictedRt', 'Deviation', 'Score', 'Flagged', 'LowSignal',
         ]]
         groups_df = groups_df[['Group', 'Species', 'Model', 'Spread', 'Flagged', 'Note']]
         return RetentionTimeModelResult(species=species, groups=groups_df)
+
+
+def _mean_abundance(df: pd.DataFrame) -> Optional[pd.Series]:
+    """Each species' mean over its sample columns (concentration[...], else
+    intensity[...]), or None without either."""
+    for prefix in ('concentration[', 'intensity['):
+        columns = [c for c in df.columns if c.startswith(prefix)]
+        if columns:
+            return df[columns].apply(pd.to_numeric, errors='coerce').mean(axis=1)
+    return None
 
 
 def _group_row(
@@ -216,8 +253,20 @@ def _fit(members: pd.DataFrame):
     straddle a cluster of misassigned species, which the tighter fit then
     shows as outliers.
 
-    Returns (predicted, spread, terms): the fitted retention times, the
-    robust standard deviation of the deviations, and the terms used.
+    Each species' prediction is the chosen trend refitted without it,
+    computed from its leverage rather than by refitting once per species:
+    deviation without it = deviation / (1 - leverage), with leverage taken
+    from the robust fit's final weights (a species weighted 0 already had no
+    pull, so its prediction does not change).
+
+    A prediction made without the species is an extrapolation when the
+    species sits at the edge of its class, so it is less certain: its
+    deviation varies by spread / sqrt(1 - leverage), and the score divides
+    by that (the studentized deleted residual).
+
+    Returns (predicted, spread, terms, score_spread): the leave-one-out
+    retention times, the robust standard deviation of the deviations, the
+    terms used, and each species' spread for its score.
     """
     c = members['Carbons'].to_numpy(float)
     d = members['DoubleBonds'].to_numpy(float)
@@ -250,6 +299,12 @@ def _fit(members: pd.DataFrame):
             start = sm.QuantReg(y, X).fit(q=0.5).params
         fit = sm.RLM(y, X, M=sm.robust.norms.TukeyBiweight()).fit(start_params=start)
         spread = max(float(fit.scale), 1e-6)
-        if best is None or spread < best[1]:
-            best = (fit.fittedvalues, spread, ' + '.join(names))
-    return best
+        if best is None or spread < best[2]:
+            best = (X, fit, spread, ' + '.join(names))
+
+    X, fit, spread, terms = best
+    weighted = X * fit.weights[:, None]
+    leverage = np.einsum('ij,jk,ik->i', X, np.linalg.pinv(weighted.T @ X), weighted)
+    divisor = np.clip(1 - leverage, _MIN_LOO_DIVISOR, None)
+    predicted = y - (y - fit.fittedvalues) / divisor
+    return predicted, spread, terms, spread / np.sqrt(divisor)

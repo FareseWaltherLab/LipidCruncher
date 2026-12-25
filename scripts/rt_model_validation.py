@@ -128,9 +128,12 @@ def report(df, min_deviation, reps, seed, known_wrong=None) -> str:
     result = RetentionTimeModelService.check(df, min_deviation=min_deviation)
     species = result.species
     modelled = species['PredictedRt'].notna()
+    flagged = species['Flagged']
     lines = [
         f'{len(species)} species with a retention time, {modelled.sum()} modelled '
-        f'in {(result.groups["Model"] != "").sum()} groups.',
+        f'in {(result.groups["Model"] != "").sum()} groups. At the default threshold, '
+        f'{(flagged & species["LowSignal"]).sum()} of {flagged.sum()} flagged species are '
+        'low signal (25 % if unrelated).',
         '',
         'Groups:',
         result.groups.round(3).to_string(index=False),
@@ -167,7 +170,7 @@ def report(df, min_deviation, reps, seed, known_wrong=None) -> str:
             '',
             'Known wrong species:',
             listed[['LipidMolec', 'Group', 'BaseRt', 'PredictedRt', 'Deviation', 'Score',
-                    'flagged at default']].round(2).to_string(index=False),
+                    'LowSignal', 'flagged at default']].round(2).to_string(index=False),
         ]
         if missing:
             lines += ['', f'Not in the cleaned data ({len(missing)}): ' + ', '.join(missing)]

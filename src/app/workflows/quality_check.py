@@ -182,7 +182,8 @@ class QualityCheckWorkflow:
         """Fit each class's retention time trend and flag species far from it.
 
         Args:
-            df: DataFrame with LipidMolec, ClassKey and BaseRt columns.
+            df: DataFrame with LipidMolec, ClassKey and BaseRt columns (and
+                the sample columns, for the low-signal mark).
             threshold: Flag at this many robust standard deviations ...
             min_deviation: ... and only when at least this many minutes off.
 

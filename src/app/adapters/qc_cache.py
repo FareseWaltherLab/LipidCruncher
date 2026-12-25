@@ -179,9 +179,7 @@ class QualityCheckCache:
         min_deviation: float,
     ) -> Optional[RetentionTimeModelResult]:
         """Cached retention time consistency check (None without retention times)."""
-        return QualityCheckWorkflow.check_retention_time_model(
-            df[['LipidMolec', 'ClassKey', 'BaseRt']], threshold, min_deviation,
-        )
+        return QualityCheckWorkflow.check_retention_time_model(df, threshold, min_deviation)
 
     @staticmethod
     @st.cache_data(show_spinner=False, max_entries=50)

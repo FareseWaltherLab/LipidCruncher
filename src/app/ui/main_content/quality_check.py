@@ -507,6 +507,14 @@ def _display_retention_time_check(df: pd.DataFrame, config: QualityCheckConfig) 
             "same carbons and double bonds get the same prediction, so this check "
             "cannot tell them apart."
         )
+        st.markdown(
+            "Each species is compared with its class's trend fitted **without** it, "
+            "so a species at the edge of its class cannot pull the trend toward "
+            "itself. Flagged species marked **low signal** are among the weakest "
+            "quarter of all species by mean abundance: a faint peak's retention "
+            "time is less precise, so its flag may reflect the peak rather than a "
+            "misidentification."
+        )
 
         # --- Settings ---
         settings_header()
@@ -555,9 +563,11 @@ def _display_retention_time_check(df: pd.DataFrame, config: QualityCheckConfig) 
         species = result.species
         n_modelled = int(species['PredictedRt'].notna().sum())
         flagged = result.flagged_lipids
+        n_low = int((species['Flagged'] & species['LowSignal']).sum())
         message = (
             f"{len(flagged)} of {n_modelled} species in {len(modelled)} modelled "
-            f"classes flagged ({len(flagged) / n_modelled:.1%})."
+            f"classes flagged ({len(flagged) / n_modelled:.1%})"
+            + (f", {n_low} of them low signal." if n_low else ".")
         )
         (st.warning if flagged else st.success)(message)
 
@@ -581,7 +591,8 @@ def _display_retention_time_check(df: pd.DataFrame, config: QualityCheckConfig) 
             table = species[species['Flagged']]
             table = table.reindex(table['Score'].abs().sort_values(ascending=False).index)
             st.dataframe(
-                table[['LipidMolec', 'Group', 'BaseRt', 'PredictedRt', 'Deviation', 'Score']],
+                table[['LipidMolec', 'Group', 'BaseRt', 'PredictedRt', 'Deviation', 'Score',
+                       'LowSignal']],
                 hide_index=True, width='stretch',
                 column_config={
                     'LipidMolec': 'Species',
@@ -590,6 +601,10 @@ def _display_retention_time_check(df: pd.DataFrame, config: QualityCheckConfig) 
                     'PredictedRt': st.column_config.NumberColumn('Predicted (mins)', format='%.2f'),
                     'Deviation': st.column_config.NumberColumn('Deviation (mins)', format='%+.2f'),
                     'Score': st.column_config.NumberColumn('Deviation (SD)', format='%+.1f'),
+                    'LowSignal': st.column_config.CheckboxColumn(
+                        'Low signal',
+                        help="Among the weakest quarter of species by mean abundance.",
+                    ),
                 },
             )
 

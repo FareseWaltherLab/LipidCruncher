@@ -258,6 +258,20 @@ class TestRetentionTimeCheck:
         assert any("0 of 50 species" in s.value for s in at.success)
         assert at.session_state['_preserved_rt_check_min_deviation'] == 3.5
 
+    def test_low_signal_outliers_are_marked(self, qc_rt_check_app):
+        at = qc_rt_check_app
+        df = at.session_state['_test_df'].copy()
+        weak = df['LipidMolec'] == RT_CHECK_OUTLIERS[0]
+        df.loc[weak, [c for c in df.columns if c.startswith('concentration[')]] = 1.0
+        at.session_state['_test_df'] = df
+        at.run()
+        assert not at.exception
+        assert any("1 of them low signal" in w.value for w in at.warning)
+        table = next(d.value for d in at.dataframe if 'LowSignal' in d.value.columns)
+        assert table.set_index('LipidMolec')['LowSignal'].to_dict() == {
+            RT_CHECK_OUTLIERS[0]: True, RT_CHECK_OUTLIERS[1]: False,
+        }
+
     def test_one_class_plot(self, qc_rt_check_app):
         at = qc_rt_check_app
         group = at.selectbox(key='rt_check_group')
