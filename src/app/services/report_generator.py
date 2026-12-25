@@ -389,6 +389,8 @@ def _build_analyses_list(plots: Dict[str, Any],
         items.append("BQC Quality Assessment")
     if qc_plots.get('retention_time_plot') is not None:
         items.append("Retention Time Analysis")
+    if qc_plots.get('retention_time_check_plot') is not None:
+        items.append("Retention Time Consistency Check")
     if qc_plots.get('pca_plot') is not None:
         items.append("Principal Component Analysis (PCA)")
     corr = qc_plots.get('correlation_plots', {})
@@ -424,7 +426,7 @@ def generate_pdf_report(
         metadata: Report metadata for the cover page.
         qc_plots: Optional dict of QC plots with keys:
             ``box_plot_fig1``, ``box_plot_fig2``, ``bqc_plot``,
-            ``retention_time_plot``, ``pca_plot``,
+            ``retention_time_plot``, ``retention_time_check_plot``, ``pca_plot``,
             ``correlation_plots`` (Dict[condition, matplotlib fig]).
         standards_plots: Optional list of internal-standards consistency
             figures from ``standards_consistency_figs`` session state, one
@@ -511,6 +513,12 @@ def _render_qc_plots(pdf: canvas.Canvas, qc_plots: Dict[str, Any]) -> None:
     rt = qc_plots.get('retention_time_plot')
     if rt is not None:
         _render_plot_page(pdf, rt, "Retention Time vs. Mass Plot",
+                          'landscape', False)
+
+    # Retention time consistency check
+    rt_check = qc_plots.get('retention_time_check_plot')
+    if rt_check is not None:
+        _render_plot_page(pdf, rt_check, "Retention Time Consistency Check",
                           'landscape', False)
 
     # PCA

@@ -12,6 +12,7 @@ from app.constants import (
 )
 from app.models.experiment import ExperimentConfig
 from app.services.filter_guidance import FilterGuidanceService, FilterNotice
+from app.services.retention_time_model import DEFAULT_MIN_DEVIATION, DEFAULT_THRESHOLD
 from app.services.zero_filtering import ZeroFilterConfig
 
 
@@ -70,4 +71,15 @@ def filter_changes(
             notices += FilterGuidanceService.cov_kept_notices(
                 cov_threshold, len(state.get('bqc_lipids_to_keep') or []),
             )
+
+    if state.get('qc_rt_check_plot') is not None:
+        threshold = state.get('_preserved_rt_check_threshold', DEFAULT_THRESHOLD)
+        min_deviation = state.get('_preserved_rt_check_min_deviation', DEFAULT_MIN_DEVIATION)
+        notices += FilterGuidanceService.rt_check_setting_notices(threshold, min_deviation)
+        notices += FilterGuidanceService.rt_check_removed_notices(
+            len(state.get('qc_rt_check_removed') or []), threshold, min_deviation,
+        )
+        notices += FilterGuidanceService.rt_check_kept_notices(
+            len(state.get('qc_rt_check_kept') or []),
+        )
     return [notice.setting for notice in notices]

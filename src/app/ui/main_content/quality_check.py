@@ -486,6 +486,10 @@ def _display_retention_time_check(df: pd.DataFrame, config: QualityCheckConfig) 
 
     Returns the (potentially filtered) DataFrame.
     """
+    # For the reports; set again below when the check runs.
+    st.session_state.qc_rt_check_plot = None
+    st.session_state.qc_rt_check_removed = []
+    st.session_state.qc_rt_check_kept = []
     if not QualityCheckWorkflow.check_retention_time_availability(df, config).available:
         return df
 
@@ -546,6 +550,7 @@ def _display_retention_time_check(df: pd.DataFrame, config: QualityCheckConfig) 
         StreamlitAdapter.save_widget_value(
             'rt_check_min_deviation', '_preserved_rt_check_min_deviation',
         )
+        show_notices(FilterGuidanceService.rt_check_setting_notices(threshold, min_deviation))
 
         # --- Results ---
         results_header()
@@ -578,6 +583,11 @@ def _display_retention_time_check(df: pd.DataFrame, config: QualityCheckConfig) 
         )
         plot = StreamlitAdapter.run_retention_time_check_plot(
             species, None if group == _ALL_CLASSES else group,
+        )
+        # The PDF report shows every class, whichever is on screen.
+        st.session_state.qc_rt_check_plot = (
+            plot if group == _ALL_CLASSES
+            else StreamlitAdapter.run_retention_time_check_plot(species, None)
         )
         st.plotly_chart(plot, width='stretch')
         display_export_buttons(
@@ -672,6 +682,10 @@ def _render_rt_check_filtering(
     StreamlitAdapter.save_widget_value('rt_check_keep', '_preserved_rt_check_keep')
 
     result = QualityCheckWorkflow.exclude_rt_flagged(df, flagged, lipids_to_keep)
+    st.session_state.qc_rt_check_removed = [
+        lipid for lipid in flagged if lipid not in lipids_to_keep
+    ]
+    st.session_state.qc_rt_check_kept = list(lipids_to_keep)
     if result.removed_count > 0:
         st.warning(
             f"Removed {result.removed_count} species "
@@ -679,6 +693,7 @@ def _render_rt_check_filtering(
         )
     else:
         st.success("No species removed.")
+    show_notices(FilterGuidanceService.rt_check_kept_notices(len(lipids_to_keep)))
     return result.filtered_df
 
 

@@ -1094,7 +1094,9 @@ class TestSessionStateFieldCompleteness:
         qc_fields = [f for f in field_names if f.startswith('qc_')]
         # 9 + qc_input_frame and qc_input_bqc_label (frozen at Module 1's
         # handoff) + qc_frame (the samples left after PCA exclusion)
-        assert len(qc_fields) == 12
+        # + qc_rt_check_plot/_removed/_kept (the retention time check, for
+        # the reports)
+        assert len(qc_fields) == 15
 
     def test_asdict_includes_analysis_fields(self):
         """Test that asdict() includes all analysis fields."""

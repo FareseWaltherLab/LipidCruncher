@@ -152,6 +152,10 @@ def _collect_qc_plots() -> Dict[str, Any]:
     if rt is not None:
         qc_plots['retention_time_plot'] = rt
 
+    rt_check = st.session_state.get('qc_rt_check_plot')
+    if rt_check is not None:
+        qc_plots['retention_time_check_plot'] = rt_check
+
     pca = st.session_state.get('qc_pca_plot')
     if pca is not None:
         qc_plots['pca_plot'] = pca

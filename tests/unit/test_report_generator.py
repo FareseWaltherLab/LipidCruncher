@@ -309,6 +309,10 @@ class TestBuildAnalysesList:
         items = _build_analyses_list({}, qc)
         assert "Retention Time Analysis" in items
 
+    def test_retention_time_check_included(self, plotly_fig):
+        qc = {'retention_time_check_plot': plotly_fig}
+        assert _build_analyses_list({}, qc) == ["Retention Time Consistency Check"]
+
     def test_multiple_saturation_classes(self, plotly_fig):
         plots = {
             'sat_concentration_PC': plotly_fig,
@@ -481,6 +485,14 @@ class TestPlotsReachThePdf:
         )
         assert result is not None
         assert result.getbuffer().nbytes > 0
+
+    def test_retention_time_check_renders(self, simple_metadata, plotly_fig):
+        titles = self._rendered_titles(
+            analysis_plots={}, metadata=simple_metadata,
+            qc_plots={'retention_time_plot': plotly_fig,
+                      'retention_time_check_plot': plotly_fig},
+        )
+        assert titles == ["Retention Time vs. Mass Plot", "Retention Time Consistency Check"]
 
     def test_standards_plots_render_with_their_own_titles(self, simple_metadata):
         fig = go.Figure()

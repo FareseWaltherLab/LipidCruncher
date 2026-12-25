@@ -66,7 +66,8 @@ class SessionState:
       quality_check.py     → qc_continuation_df, qc_bqc_plot, qc_cov_threshold,
                              qc_correlation_plots, qc_pca_plot, qc_samples_removed,
                              _preserved_bqc_filter_choice, _preserved_rt_viewing_mode,
-                             _preserved_rt_check_*,
+                             qc_rt_check_plot, qc_rt_check_removed,
+                             qc_rt_check_kept, _preserved_rt_check_*,
                              _preserved_pca_samples_remove, _preserved_pca_groups_remove
       analysis/            → analysis_selection, analysis_volcano_data,
                              analysis_pathway_*, analysis_all_plots (figures
@@ -183,6 +184,11 @@ class SessionState:
     qc_bqc_plot: Optional[go.Figure] = None
     qc_cov_threshold: int = COV_THRESHOLD_DEFAULT
     qc_retention_time_plot: Optional[go.Figure] = None
+    # The retention time check, for the reports: its all-classes plot (None
+    # when it did not run) and the flagged species removed and kept.
+    qc_rt_check_plot: Optional[go.Figure] = None
+    qc_rt_check_removed: List[str] = field(default_factory=list)
+    qc_rt_check_kept: List[str] = field(default_factory=list)
     qc_correlation_plots: Dict[str, matplotlib.figure.Figure] = field(default_factory=dict)
     qc_pca_plot: Optional[go.Figure] = None
     qc_samples_removed: List[str] = field(default_factory=list)
@@ -380,6 +386,7 @@ _STAGES: Tuple[_Stage, ...] = (
         fields=frozenset({
             'qc_continuation_df', 'qc_box_plot_fig1', 'qc_box_plot_fig2',
             'qc_bqc_plot', 'qc_cov_threshold', 'qc_retention_time_plot',
+            'qc_rt_check_plot', 'qc_rt_check_removed', 'qc_rt_check_kept',
             'qc_correlation_plots', 'qc_pca_plot', 'qc_samples_removed',
             'qc_input_frame', 'qc_input_bqc_label', 'qc_frame',
             '_preserved_bqc_filter_choice', '_preserved_rt_viewing_mode',

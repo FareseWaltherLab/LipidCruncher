@@ -279,6 +279,34 @@ class TestRetentionTimeCheck:
         group.set_value('PE').run()
         assert not at.exception
 
+    def test_pdf_plot_shows_every_class(self, qc_rt_check_app):
+        at = qc_rt_check_app
+        assert at.session_state['qc_rt_check_plot'].layout.title.text == 'All classes'
+        at.selectbox(key='rt_check_group').set_value('PE').run()
+        assert at.session_state['qc_rt_check_plot'].layout.title.text == 'All classes'
+
+    def test_no_pdf_plot_without_retention_times(self, qc_generic_app):
+        assert qc_generic_app.session_state['qc_rt_check_plot'] is None
+
+    def test_reports_learn_removed_and_kept(self, qc_rt_check_app):
+        at = qc_rt_check_app
+        assert at.session_state['qc_rt_check_removed'] == []
+        at.radio(key='rt_check_filter_choice').set_value('Yes').run()
+        assert sorted(at.session_state['qc_rt_check_removed']) == sorted(RT_CHECK_OUTLIERS)
+        at.multiselect(key='rt_check_keep').set_value([RT_CHECK_OUTLIERS[0]]).run()
+        assert at.session_state['qc_rt_check_removed'] == [RT_CHECK_OUTLIERS[1]]
+        assert at.session_state['qc_rt_check_kept'] == [RT_CHECK_OUTLIERS[0]]
+        assert any("1 species kept despite a retention time flag" in w.value
+                   for w in at.warning)
+        at.radio(key='rt_check_filter_choice').set_value('No').run()
+        assert at.session_state['qc_rt_check_removed'] == []
+        assert at.session_state['qc_rt_check_kept'] == []
+
+    def test_changed_setting_noted(self, qc_rt_check_app):
+        at = qc_rt_check_app
+        at.number_input(key='rt_check_threshold').set_value(4.0).run()
+        assert any("threshold: 4 SD (default 3 SD)" in w.value for w in at.warning)
+
 
 # =============================================================================
 # Group 5: Correlation (3 tests)

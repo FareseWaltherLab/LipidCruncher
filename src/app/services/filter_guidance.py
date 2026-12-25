@@ -24,6 +24,7 @@ from app.constants import (
     ZERO_FILTER_NON_BQC_DEFAULT,
 )
 from app.models.experiment import ExperimentConfig
+from app.services.retention_time_model import DEFAULT_MIN_DEVIATION, DEFAULT_THRESHOLD
 from app.services.zero_filtering import ZeroFilteringService, ZeroFilterConfig
 
 _MSDIAL_DEFAULT = MSDIAL_QUALITY_PRESETS[MSDIAL_DEFAULT_QUALITY_LEVEL]
@@ -321,5 +322,71 @@ class FilterGuidanceService:
             f"CoV ≥ {_number(cov_threshold)}%",
             "Differences between conditions are less trustworthy for these lipids "
             "than for the rest. Say so if you report them.",
+            loosened=True,
+        )]
+
+    # ── Retention time check ────────────────────────────────────────────
+
+    @staticmethod
+    def rt_check_setting_notices(threshold: float, min_deviation: float) -> List[FilterNotice]:
+        """A notice for each retention time check setting other than its default."""
+        notices = []
+        if threshold != DEFAULT_THRESHOLD:
+            setting = (
+                f"Retention time check threshold: {_number(threshold)} SD "
+                f"(default {_number(DEFAULT_THRESHOLD)} SD)"
+            )
+            if threshold > DEFAULT_THRESHOLD:
+                notices.append(FilterNotice(setting, (
+                    "A species must be further off its class's trend to be flagged, so "
+                    "fewer misidentifications are caught."
+                ), loosened=True))
+            else:
+                notices.append(FilterNotice(setting, (
+                    "More species are flagged, including more that are correctly identified."
+                ), loosened=False))
+        if min_deviation != DEFAULT_MIN_DEVIATION:
+            setting = (
+                f"Retention time check minimum deviation: {_number(min_deviation)} mins "
+                f"(default {_number(DEFAULT_MIN_DEVIATION)} mins)"
+            )
+            if min_deviation > DEFAULT_MIN_DEVIATION:
+                notices.append(FilterNotice(setting, (
+                    "Species closer than this to their class's trend are never flagged, "
+                    "however tight the class, so fewer misidentifications are caught."
+                ), loosened=True))
+            else:
+                notices.append(FilterNotice(setting, (
+                    "In tight classes, retention time differences too small to matter "
+                    "are flagged."
+                ), loosened=False))
+        return notices
+
+    @staticmethod
+    def rt_check_removed_notices(
+        removed_count: int, threshold: float, min_deviation: float,
+    ) -> List[FilterNotice]:
+        """A notice for species the retention time check removed (by default it
+        removes none)."""
+        if not removed_count:
+            return []
+        return [FilterNotice(
+            f"{removed_count} species removed by the retention time check (more than "
+            f"{_number(threshold)} SD and at least {_number(min_deviation)} mins off "
+            "their class's trend)",
+            "They may be misidentified, but some may be correct, and results no longer "
+            "include them.",
+            loosened=False,
+        )]
+
+    @staticmethod
+    def rt_check_kept_notices(kept_count: int) -> List[FilterNotice]:
+        """A notice for flagged species the user kept while removing the rest."""
+        if not kept_count:
+            return []
+        return [FilterNotice(
+            f"{kept_count} species kept despite a retention time flag",
+            "Their identifications are less certain than the rest's. Say so if you "
+            "report them.",
             loosened=True,
         )]
