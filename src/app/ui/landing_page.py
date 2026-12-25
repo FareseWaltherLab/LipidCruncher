@@ -208,6 +208,11 @@ def _display_whats_new() -> None:
           share the Retention Time Analysis panel
         - **In the Reports**: The PDF report gets a page for the check, and species it removed
           or you kept are listed with the other filter changes in the PDF and LSI reports
+        - **Repeated Lipid Names**: When a Generic or Metabolomics Workbench file lists a lipid
+          on more than one row with different values, LipidCruncher names them and asks whether
+          to sum the rows (separate peaks of one species) or keep the largest (the same species
+          measured twice). It used to keep the first row without asking. The choice is listed
+          in the PDF and LSI reports
         """)
 
     with st.expander("Version 1.5 (November 24, 2026)", expanded=False):

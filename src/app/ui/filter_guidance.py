@@ -64,6 +64,10 @@ def filter_changes(
             default_detection,
         )
 
+    repeated = state.get('repeated_names_combined')
+    if repeated is not None:
+        notices += FilterGuidanceService.repeated_names_notices(*repeated)
+
     cov_threshold = state.get('qc_cov_threshold')
     if has_bqc and cov_threshold is not None:
         notices += FilterGuidanceService.cov_threshold_notices(cov_threshold)

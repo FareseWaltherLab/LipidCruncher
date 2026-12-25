@@ -223,3 +223,19 @@ class TestRtCheckNotices:
         notice, = Guidance.rt_check_kept_notices(2)
         assert notice.setting == "2 species kept despite a retention time flag"
         assert notice.loosened
+
+
+class TestRepeatedNamesNotices:
+
+    def test_sum(self):
+        from app.services.data_cleaning.generic import REPEATS_SUM
+        notice, = Guidance.repeated_names_notices(3, REPEATS_SUM)
+        assert notice.setting == "3 repeated lipid names: rows summed (separate peaks of one species)"
+
+    def test_largest(self):
+        from app.services.data_cleaning.generic import REPEATS_LARGEST
+        notice, = Guidance.repeated_names_notices(1, REPEATS_LARGEST)
+        assert notice.setting == (
+            "1 repeated lipid name: row with the largest total kept "
+            "(the same species measured twice)"
+        )

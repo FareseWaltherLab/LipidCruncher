@@ -450,6 +450,8 @@ def display_repeated_names_choice(df, experiment, data_format: str) -> Tuple[Opt
     names repeat and the user has not chosen (processing waits).
     """
     names = StreamlitAdapter.repeated_lipid_names(df, experiment, resolve_format_enum(data_format))
+    # For the reports: (how many names, the choice), once chosen.
+    st.session_state.repeated_names_combined = None
     if not names:
         return None, True
 
@@ -482,6 +484,7 @@ def display_repeated_names_choice(df, experiment, data_format: str) -> Tuple[Opt
     if label is None:
         st.info("Choose how to combine repeated lipid names to continue.")
         return None, False
+    st.session_state.repeated_names_combined = (len(names), _REPEAT_CHOICES[label])
     return _REPEAT_CHOICES[label], True
 
 
