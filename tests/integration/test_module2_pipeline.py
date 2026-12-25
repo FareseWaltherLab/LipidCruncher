@@ -44,6 +44,7 @@ from app.models.normalization import NormalizationConfig
 
 # Services
 from app.services.format_detection import DataFormat
+from app.services.retention_time_model import RetentionTimeModelService
 
 # Shared integration test helpers
 from tests.integration.conftest import (
@@ -1102,3 +1103,41 @@ class TestErrorHandling:
         """Validation fails on empty DataFrame."""
         errors = QualityCheckWorkflow.validate_inputs(pd.DataFrame(), four_sample_experiment)
         assert len(errors) > 0
+
+
+# =============================================================================
+# Retention time model on real data
+# =============================================================================
+
+class TestRetentionTimeModel:
+    """The per-class retention time check on the sample datasets, as the QC
+    step receives them."""
+
+    @pytest.mark.parametrize('fixture, max_flag_rate', [
+        ('lipidsearch_normalized_df', 0.15),
+        ('msdial_normalized_df', 0.10),
+    ])
+    def test_models_the_main_classes(self, fixture, max_flag_rate, request):
+        df = request.getfixturevalue(fixture)
+        result = RetentionTimeModelService.check(df)
+        modelled = result.groups.loc[result.groups['Model'] != '', 'Group']
+        assert {'TG', 'PC', 'PE'} <= set(modelled)
+        species = result.species
+        rate = species['Flagged'].sum() / species['PredictedRt'].notna().sum()
+        assert 0 < rate < max_flag_rate
+
+    def test_flags_a_shifted_species(self, lipidsearch_normalized_df):
+        before = RetentionTimeModelService.check(lipidsearch_normalized_df)
+        pc = before.species[(before.species['Group'] == 'PC') & ~before.species['Flagged']]
+        lipid = pc['LipidMolec'].iloc[0]
+        df = lipidsearch_normalized_df.copy()
+        df.loc[df['LipidMolec'] == lipid, 'BaseRt'] += 3
+        assert lipid in RetentionTimeModelService.check(df).flagged_lipids
+
+    def test_flags_species_far_off_their_trend(self, lipidsearch_normalized_df):
+        # The sample's long, unsaturated SMs elute 4-10 min before the SM
+        # trend. Started from least squares, the robust fit settled beside
+        # them and flagged none.
+        result = RetentionTimeModelService.check(lipidsearch_normalized_df)
+        flagged = set(result.flagged_lipids)
+        assert {'SM d44:6', 'SM d44:5', 'SM d42:3'} <= flagged

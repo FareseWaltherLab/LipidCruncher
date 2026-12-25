@@ -10,6 +10,7 @@ to test different data scenarios without importing main_app.py.
 2. Box plots — rendering, download buttons
 3. BQC assessment — skip/show, threshold, filter yes/no, lipid removal
 4. Retention time — hidden for Generic, visible for LipidSearch, modes
+4b. Retention time consistency — flags, defaults, remove/keep flagged
 5. Correlation — condition selectbox, sample type info
 6. PCA — multiselect, sample removal, min-2 error
 """
@@ -18,6 +19,7 @@ from streamlit.testing.v1 import AppTest
 
 from tests.ui.conftest import (
     DEFAULT_TIMEOUT,
+    RT_CHECK_OUTLIERS,
     qc_module_script,
 )
 
@@ -201,6 +203,129 @@ class TestRetentionTime:
         assert not at.exception
         individual = at.session_state['qc_retention_time_plot']
         assert individual is not None and individual is not comparison
+
+
+# =============================================================================
+# Group 4b: Retention Time Consistency Check
+# =============================================================================
+
+def _qc_rows(at) -> int:
+    rows = [t.value for t in at.text if t.value.startswith("qc_rows:")]
+    return int(rows[0].split(":")[1])
+
+
+class TestRetentionTimeCheck:
+    """The per-class retention time trend check and its filter."""
+
+    def test_hidden_generic(self, qc_generic_app):
+        assert not [n for n in qc_generic_app.number_input if n.key == 'rt_check_threshold']
+
+    def test_one_expander_with_the_mass_plots(self, qc_rt_check_app):
+        at = qc_rt_check_app
+        rt, = [e for e in at.expander if 'Retention Time' in e.label]
+        assert rt.label == 'Retention Time Analysis'
+        keys = [w.key for w in rt.radio] + [w.key for w in rt.number_input]
+        assert {'rt_viewing_mode', 'rt_check_threshold', 'rt_check_min_deviation'} <= set(keys)
+
+    def test_flags_the_outliers(self, qc_rt_check_app):
+        at = qc_rt_check_app
+        assert not at.exception
+        assert any("2 of 50 species" in w.value for w in at.warning)
+        tables = [d.value for d in at.dataframe if 'Deviation' in d.value.columns]
+        assert sorted(tables[0]['LipidMolec']) == sorted(RT_CHECK_OUTLIERS)
+
+    def test_defaults_flag_only(self, qc_rt_check_app):
+        at = qc_rt_check_app
+        assert at.number_input(key='rt_check_threshold').value == 3.0
+        assert at.number_input(key='rt_check_min_deviation').value == 0.2
+        assert at.radio(key='rt_check_filter_choice').value == 'No'
+        assert _qc_rows(at) == 50
+
+    def test_remove_flagged(self, qc_rt_check_app):
+        at = qc_rt_check_app
+        at.radio(key='rt_check_filter_choice').set_value('Yes').run()
+        assert not at.exception
+        assert _qc_rows(at) == 48
+        assert not set(RT_CHECK_OUTLIERS) & set(at.session_state['qc_continuation_df']['LipidMolec'])
+
+    def test_keep_despite_flag(self, qc_rt_check_app):
+        at = qc_rt_check_app
+        at.radio(key='rt_check_filter_choice').set_value('Yes').run()
+        at.multiselect(key='rt_check_keep').set_value([RT_CHECK_OUTLIERS[0]]).run()
+        assert not at.exception
+        assert _qc_rows(at) == 49
+        assert at.session_state['_preserved_rt_check_keep'] == [RT_CHECK_OUTLIERS[0]]
+
+    def test_threshold_changes_flags(self, qc_rt_check_app):
+        at = qc_rt_check_app
+        # The outliers are 3 min out on a 0.05 min spread: far past any threshold,
+        # but a minimum deviation above 3 min spares them.
+        at.number_input(key='rt_check_min_deviation').set_value(3.5).run()
+        assert not at.exception
+        assert any("0 of 50 species" in s.value for s in at.success)
+        assert at.session_state['_preserved_rt_check_min_deviation'] == 3.5
+
+    def test_low_signal_outliers_are_marked(self, qc_rt_check_app):
+        at = qc_rt_check_app
+        df = at.session_state['_test_df'].copy()
+        weak = df['LipidMolec'] == RT_CHECK_OUTLIERS[0]
+        df.loc[weak, [c for c in df.columns if c.startswith('concentration[')]] = 1.0
+        at.session_state['_test_df'] = df
+        at.run()
+        assert not at.exception
+        assert any("1 of them low signal" in w.value for w in at.warning)
+        table = next(d.value for d in at.dataframe if 'LowSignal' in d.value.columns)
+        assert table.set_index('LipidMolec')['LowSignal'].to_dict() == {
+            RT_CHECK_OUTLIERS[0]: True, RT_CHECK_OUTLIERS[1]: False,
+        }
+
+    def test_one_class_plot(self, qc_rt_check_app):
+        at = qc_rt_check_app
+        group = at.selectbox(key='rt_check_group')
+        assert group.options[:2] == ['All classes', 'PC']
+        group.set_value('PE').run()
+        assert not at.exception
+
+    def test_pdf_plot_shows_every_class(self, qc_rt_check_app):
+        at = qc_rt_check_app
+        assert at.session_state['qc_rt_check_plot'].layout.title.text == 'All classes'
+        at.selectbox(key='rt_check_group').set_value('PE').run()
+        assert at.session_state['qc_rt_check_plot'].layout.title.text == 'All classes'
+
+    def test_no_pdf_plot_without_retention_times(self, qc_generic_app):
+        assert qc_generic_app.session_state['qc_rt_check_plot'] is None
+
+    def test_reports_learn_removed_and_kept(self, qc_rt_check_app):
+        at = qc_rt_check_app
+        assert at.session_state['qc_rt_check_removed'] == []
+        at.radio(key='rt_check_filter_choice').set_value('Yes').run()
+        assert sorted(at.session_state['qc_rt_check_removed']) == sorted(RT_CHECK_OUTLIERS)
+        at.multiselect(key='rt_check_keep').set_value([RT_CHECK_OUTLIERS[0]]).run()
+        assert at.session_state['qc_rt_check_removed'] == [RT_CHECK_OUTLIERS[1]]
+        assert at.session_state['qc_rt_check_kept'] == [RT_CHECK_OUTLIERS[0]]
+        assert any("1 species kept despite a retention time flag" in w.value
+                   for w in at.warning)
+        at.radio(key='rt_check_filter_choice').set_value('No').run()
+        assert at.session_state['qc_rt_check_removed'] == []
+        assert at.session_state['qc_rt_check_kept'] == []
+
+    def test_flags_red_on_class_plots(self, qc_rt_check_app):
+        at = qc_rt_check_app
+        at.radio(key='rt_viewing_mode').set_value('Individual Mode').run()
+        assert not at.exception
+        pc = at.session_state['qc_retention_time_plot']
+        assert pc.layout.title.text == 'PC'
+        red, = [t for t in pc.data if t.name == 'Flagged']
+        assert sorted(red.text) == sorted(RT_CHECK_OUTLIERS)
+        assert red.marker.color == 'red'
+        # The class plots follow the check's settings.
+        at.number_input(key='rt_check_min_deviation').set_value(3.5).run()
+        assert [t.name for t in at.session_state['qc_retention_time_plot'].data] == ['Consistent']
+
+    def test_changed_setting_noted(self, qc_rt_check_app):
+        at = qc_rt_check_app
+        at.number_input(key='rt_check_threshold').set_value(4.0).run()
+        assert any("threshold: 4 SD (default 3 SD)" in w.value for w in at.warning)
 
 
 # =============================================================================

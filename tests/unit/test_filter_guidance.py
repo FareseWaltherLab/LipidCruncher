@@ -190,3 +190,36 @@ class TestCovNotices:
         assert notice.setting == "3 lipids kept despite CoV ≥ 30%"
         assert notice.loosened
         assert Guidance.cov_kept_notices(30, 1)[0].setting == "1 lipid kept despite CoV ≥ 30%"
+
+
+class TestRtCheckNotices:
+
+    def test_default_has_none(self):
+        assert Guidance.rt_check_setting_notices(3.0, 0.2) == []
+        assert Guidance.rt_check_removed_notices(0, 3.0, 0.2) == []
+        assert Guidance.rt_check_kept_notices(0) == []
+
+    def test_looser_settings_warn(self):
+        threshold, deviation = Guidance.rt_check_setting_notices(4.5, 0.5)
+        assert threshold.setting == "Retention time check threshold: 4.5 SD (default 3 SD)"
+        assert deviation.setting == (
+            "Retention time check minimum deviation: 0.5 mins (default 0.2 mins)"
+        )
+        assert threshold.loosened and deviation.loosened
+
+    def test_stricter_settings_are_notes(self):
+        notices = Guidance.rt_check_setting_notices(2.5, 0.1)
+        assert len(notices) == 2 and not any(n.loosened for n in notices)
+
+    def test_removal_names_its_settings(self):
+        notice, = Guidance.rt_check_removed_notices(12, 3.0, 0.2)
+        assert notice.setting == (
+            "12 species removed by the retention time check (more than 3 SD and at "
+            "least 0.2 mins off their class's trend)"
+        )
+        assert not notice.loosened
+
+    def test_species_kept_despite_flag(self):
+        notice, = Guidance.rt_check_kept_notices(2)
+        assert notice.setting == "2 species kept despite a retention time flag"
+        assert notice.loosened

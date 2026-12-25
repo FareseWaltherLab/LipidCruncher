@@ -19,6 +19,7 @@ from app.constants import (
 from app.models.experiment import ExperimentConfig
 from app.models.normalization import NormalizationConfig
 from app.services.lsi_report import LSIReportService
+from app.services.retention_time_model import DEFAULT_MIN_DEVIATION, DEFAULT_THRESHOLD
 from app.ui.filter_guidance import filter_changes
 from app.ui.sample_labels import labeler
 
@@ -191,6 +192,24 @@ def _build_qc_summary(bqc_label: Optional[str]) -> dict:
         else:
             cov_filter = "Not applied"
         summary["BQC CoV filter"] = cov_filter
+
+    if st.session_state.get("qc_rt_check_plot") is not None:
+        removed = st.session_state.get("qc_rt_check_removed") or []
+        kept = st.session_state.get("qc_rt_check_kept") or []
+        if removed or kept:
+            threshold = st.session_state.get("_preserved_rt_check_threshold", DEFAULT_THRESHOLD)
+            min_deviation = st.session_state.get(
+                "_preserved_rt_check_min_deviation", DEFAULT_MIN_DEVIATION,
+            )
+            rt_check = (
+                f"Applied: {len(removed)} species more than {threshold:g} SD and at "
+                f"least {min_deviation:g} mins off their class's trend removed"
+            )
+            if kept:
+                rt_check += f", except {len(kept)} kept by choice"
+        else:
+            rt_check = "Not applied"
+        summary["Retention time check"] = rt_check
 
     samples_removed = st.session_state.get("qc_samples_removed", [])
     if samples_removed:

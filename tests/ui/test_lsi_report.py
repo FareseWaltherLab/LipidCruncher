@@ -130,6 +130,59 @@ class TestBqcSettingsReported:
         assert [item for item in BQC_ITEMS if item in report] == []
 
 
+RT_CHECK_ITEM = 'QC: Retention time check'
+CHANGES_ITEM = 'Filters changed from defaults'
+
+
+class TestRetentionTimeCheckReported:
+    """Species removed by the retention time check must reach the report
+    (and the PDF cover, which lists the same filter changes)."""
+
+    def test_not_applied_by_default(self, captured_downloads):
+        _run_to_analysis('None (pre-normalized data)', FORMAT_LIPIDSEARCH)
+        report = _report(captured_downloads)
+        assert report[RT_CHECK_ITEM] == 'Not applied'
+        assert 'retention time' not in str(report.get(CHANGES_ITEM, ''))
+
+    def test_removal_reported(self, captured_downloads):
+        at = _run_to_analysis('None (pre-normalized data)', FORMAT_LIPIDSEARCH)
+        at.radio(key='rt_check_filter_choice').set_value('Yes').run()
+        flagged = at.multiselect(key='rt_check_keep').options
+        at.multiselect(key='rt_check_keep').set_value(flagged[:1]).run()
+        assert not at.exception, at.exception
+        report = _report(captured_downloads)
+        n = len(flagged) - 1
+        assert report[RT_CHECK_ITEM] == (
+            f"Applied: {n} species more than 3 SD and at least 0.2 mins off their "
+            "class's trend removed, except 1 kept by choice"
+        )
+        assert report[CHANGES_ITEM].split('; ')[-2:] == [
+            f"{n} species removed by the retention time check (more than 3 SD and "
+            "at least 0.2 mins off their class's trend)",
+            "1 species kept despite a retention time flag",
+        ]
+
+    def test_pdf_gets_plot_and_removal(self, monkeypatch):
+        import app.ui.main_content.analysis._entry as entry
+        captured = {}
+
+        def _fake_report(analysis_plots, metadata, qc_plots=None, **kwargs):
+            captured.update(metadata=metadata, qc_plots=qc_plots)
+            return b'%PDF-'
+
+        monkeypatch.setattr(entry, 'generate_pdf_report', _fake_report)
+        at = _run_to_analysis('None (pre-normalized data)', FORMAT_LIPIDSEARCH)
+        at.radio(key='rt_check_filter_choice').set_value('Yes').run()
+        at.button(key='generate_pdf_report').click().run()
+        assert not at.exception, at.exception
+        assert captured['qc_plots']['retention_time_check_plot'] is not None
+        n = len(at.session_state['qc_rt_check_removed'])
+        assert n > 0
+        assert captured['metadata'].filter_changes[-1].startswith(
+            f"{n} species removed by the retention time check"
+        )
+
+
 class TestLipidCoverageReported:
     """Regression: the species and class counts came from Module 1's
     cleaned data, so lipids the analysis never saw (classes deselected for

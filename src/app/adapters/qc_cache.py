@@ -15,7 +15,9 @@ from ..services.plotting.bqc_plotter import BQCPlotterService
 from ..services.plotting.correlation import CorrelationPlotterService
 from ..services.plotting.pca import PCAPlotterService
 from ..services.plotting.retention_time import RetentionTimePlotterService
+from ..services.retention_time_model import RetentionTimeModelResult
 from ..services.validation import get_matching_concentration_columns
+from ..workflows.quality_check import QualityCheckWorkflow
 
 
 class QualityCheckCache:
@@ -144,13 +146,17 @@ class QualityCheckCache:
     @st.cache_data(
         show_spinner="Computing retention time plots...",
     )
-    def run_retention_time_single(df: pd.DataFrame) -> List[Tuple[go.Figure, pd.DataFrame]]:
-        """Cached single-class retention time plot computation.
+    def run_retention_time_single(
+        df: pd.DataFrame,
+        flagged: Optional[Dict[str, float]] = None,
+    ) -> List[Tuple[go.Figure, pd.DataFrame]]:
+        """Cached single-class retention time plot computation; flagged
+        species (name -> deviation, minutes) are drawn in red.
 
         Returns:
             List of (plot, retention_df) tuples, one per RT group.
         """
-        return RetentionTimePlotterService.plot_single_retention(df)
+        return RetentionTimePlotterService.plot_single_retention(df, flagged)
 
     @staticmethod
     @st.cache_data(
@@ -168,3 +174,22 @@ class QualityCheckCache:
         return RetentionTimePlotterService.plot_multi_retention(
             df, selected_classes,
         )
+
+    @staticmethod
+    @st.cache_data(show_spinner="Checking retention times...", max_entries=20)
+    def run_retention_time_check(
+        df: pd.DataFrame,
+        threshold: float,
+        min_deviation: float,
+    ) -> Optional[RetentionTimeModelResult]:
+        """Cached retention time consistency check (None without retention times)."""
+        return QualityCheckWorkflow.check_retention_time_model(df, threshold, min_deviation)
+
+    @staticmethod
+    @st.cache_data(show_spinner=False, max_entries=50)
+    def run_retention_time_check_plot(
+        species: pd.DataFrame,
+        group: Optional[str],
+    ) -> go.Figure:
+        """Cached observed vs. predicted retention time plot."""
+        return RetentionTimePlotterService.plot_model_fit(species, group)

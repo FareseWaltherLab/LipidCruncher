@@ -2,13 +2,14 @@
 Retention time plotting service.
 
 Creates scatter plots of retention time vs. calculated mass
-for lipid class identification quality checks.
+for lipid class identification quality checks, and of observed vs.
+predicted retention time for the retention time consistency check.
 
 Pure logic — no Streamlit dependencies.
 """
 
 import itertools
-from typing import List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import pandas as pd
 import plotly.graph_objects as go
@@ -30,11 +31,16 @@ class RetentionTimePlotterService:
     @staticmethod
     def plot_single_retention(
         df: pd.DataFrame,
+        flagged: Optional[Dict[str, float]] = None,
     ) -> List[Tuple[go.Figure, pd.DataFrame]]:
         """Generate individual retention time plots for each lipid class.
 
         Args:
             df: DataFrame with ClassKey, BaseRt, CalcMass, LipidMolec columns.
+            flagged: Species flagged by the retention time consistency check,
+                each with its deviation from its class's trend (minutes).
+                Given, they are drawn in red and retention_df gets a Flagged
+                column.
 
         Returns:
             List of (figure, retention_df) tuples, one per lipid class,
@@ -56,7 +62,9 @@ class RetentionTimePlotterService:
                 'Retention': class_df['BaseRt'].values,
                 'Species': class_df['LipidMolec'].values,
             })
-            fig = _render_single_plot(retention_df, lipid_class)
+            if flagged is not None:
+                retention_df['Flagged'] = retention_df['Species'].isin(flagged)
+            fig = _render_single_plot(retention_df, lipid_class, flagged or {})
             plots.append((fig, retention_df))
         return plots
 
@@ -110,22 +118,93 @@ class RetentionTimePlotterService:
         fig = _render_multi_plot(retention_df)
         return fig, retention_df
 
+    @staticmethod
+    def plot_model_fit(species: pd.DataFrame, group: Optional[str] = None) -> go.Figure:
+        """Observed vs. predicted retention time, flagged species in red.
 
-def _render_single_plot(retention_df: pd.DataFrame, lipid_class: str) -> go.Figure:
-    """Create a single retention time scatter plot."""
+        Args:
+            species: RetentionTimeModelResult.species; species without a
+                prediction (their class was not modelled) are left out.
+            group: Plot only this group (e.g. 'PE P-'); None plots all.
+        """
+        shown = species[species['PredictedRt'].notna()]
+        if group is not None:
+            shown = shown[shown['Group'] == group]
+
+        fig = go.Figure()
+        if not shown.empty:
+            low = min(shown['PredictedRt'].min(), shown['BaseRt'].min())
+            high = max(shown['PredictedRt'].max(), shown['BaseRt'].max())
+            fig.add_trace(go.Scatter(
+                x=[low, high], y=[low, high], mode='lines',
+                line=dict(color='black', dash='dash', width=1),
+                hoverinfo='skip', showlegend=False,
+            ))
+        for flagged, name, color in ((False, 'Consistent', CLASS_COLORS[0]), (True, 'Flagged', 'red')):
+            points = shown[shown['Flagged'] == flagged]
+            fig.add_trace(go.Scatter(
+                x=points['PredictedRt'], y=points['BaseRt'],
+                mode='markers', name=name,
+                marker=dict(size=MARKER_SIZE, color=color, line=MARKER_LINE),
+                customdata=points[['Group', 'Deviation', 'Score']].to_numpy(),
+                text=points['LipidMolec'],
+                hovertemplate=(
+                    '<b>Species</b>: %{text} (%{customdata[0]})<br>'
+                    '<b>Observed</b>: %{y:.2f} min<br>'
+                    '<b>Predicted</b>: %{x:.2f} min<br>'
+                    '<b>Deviation</b>: %{customdata[1]:+.2f} min '
+                    '(%{customdata[2]:+.1f} SD)<extra></extra>'
+                ),
+            ))
+
+        fig.update_layout(
+            title=dict(text=group or 'All classes', font=dict(size=24, color='black')),
+            xaxis_title=dict(text='Predicted Retention Time (mins)', font=dict(size=18, color='black')),
+            yaxis_title=dict(text='Observed Retention Time (mins)', font=dict(size=18, color='black')),
+            xaxis=dict(tickfont=dict(size=14, color='black')),
+            yaxis=dict(tickfont=dict(size=14, color='black')),
+            **BASE_LAYOUT,
+            legend=dict(font=dict(size=12, color='black')),
+            margin=dict(t=50, r=50, b=50, l=50),
+        )
+        frame_axes(fig)
+        return fig
+
+
+def _render_single_plot(
+    retention_df: pd.DataFrame, lipid_class: str, flagged: Dict[str, float],
+) -> go.Figure:
+    """Create a single retention time scatter plot, flagged species in red."""
     fig = go.Figure()
 
+    is_flagged = retention_df['Species'].isin(flagged)
+    consistent = retention_df[~is_flagged]
     fig.add_trace(go.Scatter(
-        x=retention_df['Mass'], y=retention_df['Retention'],
-        mode='markers',
+        x=consistent['Mass'], y=consistent['Retention'],
+        mode='markers', name='Consistent',
         marker=dict(size=MARKER_SIZE, color=CLASS_COLORS[0], line=MARKER_LINE),
-        text=retention_df['Species'],
+        text=consistent['Species'],
         hovertemplate=(
             '<b>Mass</b>: %{x:.4f}<br>'
             '<b>Retention time</b>: %{y:.2f}<br>'
             '<b>Species</b>: %{text}<extra></extra>'
         ),
     ))
+    off = retention_df[is_flagged]
+    if not off.empty:
+        fig.add_trace(go.Scatter(
+            x=off['Mass'], y=off['Retention'],
+            mode='markers', name='Flagged',
+            marker=dict(size=MARKER_SIZE, color='red', line=MARKER_LINE),
+            text=off['Species'],
+            customdata=off['Species'].map(flagged).to_numpy(),
+            hovertemplate=(
+                '<b>Mass</b>: %{x:.4f}<br>'
+                '<b>Retention time</b>: %{y:.2f}<br>'
+                '<b>Species</b>: %{text}<br>'
+                '<b>Off its class trend by</b>: %{customdata:+.2f} min<extra></extra>'
+            ),
+        ))
 
     fig.update_layout(
         title=dict(text=lipid_class, font=dict(size=24, color='black')),

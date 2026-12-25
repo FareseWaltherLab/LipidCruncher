@@ -370,6 +370,34 @@ def make_qc_dataframe(n_lipids=20, n_samples=6, with_rt=False):
     return pd.DataFrame(data)
 
 
+RT_CHECK_OUTLIERS = ('PC 34:2', 'PC 38:4')
+
+
+def make_qc_rt_check_dataframe():
+    """A QC DataFrame whose retention times follow a per-class trend.
+
+    30 PC and 20 PE species on RT = 0.6 x carbons - 0.9 x double bonds
+    (PE a minute earlier) plus a little noise; the two RT_CHECK_OUTLIERS
+    sit 3 min late. 6 samples, LipidSearch-style columns.
+    """
+    import numpy as np
+    import pandas as pd
+
+    rng = np.random.default_rng(0)
+    rows = []
+    for cls, carbons, offset in (('PC', range(30, 42, 2), 0.0), ('PE', range(32, 40, 2), -1.0)):
+        for c in carbons:
+            for d in range(5):
+                rows.append((f'{cls} {c}:{d}', cls, 0.6 * c - 0.9 * d + offset))
+    df = pd.DataFrame(rows, columns=['LipidMolec', 'ClassKey', 'BaseRt'])
+    df['BaseRt'] += rng.normal(0, 0.05, len(df))
+    df.loc[df['LipidMolec'].isin(RT_CHECK_OUTLIERS), 'BaseRt'] += 3
+    df['CalcMass'] = rng.uniform(600, 900, len(df))
+    for i in range(1, 7):
+        df[f'concentration[s{i}]'] = rng.uniform(500, 5000, len(df))
+    return df
+
+
 def make_qc_bqc_dataframe(n_lipids=20, high_cov_count=3):
     """Build a QC DataFrame with BQC condition and some high-CoV lipids.
 
@@ -1055,6 +1083,24 @@ def qc_lipidsearch_app():
     at.session_state['_test_df'] = make_qc_dataframe(
         n_lipids=20, n_samples=6, with_rt=True
     )
+    at.session_state['_test_experiment'] = ExperimentConfig(
+        n_conditions=2,
+        conditions_list=['Control', 'Treatment'],
+        number_of_samples_list=[3, 3],
+    )
+    at.session_state['_test_bqc_label'] = None
+    at.session_state['_test_format_type'] = 'LipidSearch'
+    return at.run()
+
+
+@pytest.fixture
+def qc_rt_check_app():
+    """QC module: LipidSearch format, 2x3=6 samples, retention times on a
+    per-class trend with two outliers (make_qc_rt_check_dataframe)."""
+    from app.models.experiment import ExperimentConfig
+
+    at = AppTest.from_function(qc_module_script, default_timeout=DEFAULT_TIMEOUT)
+    at.session_state['_test_df'] = make_qc_rt_check_dataframe()
     at.session_state['_test_experiment'] = ExperimentConfig(
         n_conditions=2,
         conditions_list=['Control', 'Treatment'],

@@ -1149,7 +1149,9 @@ class TestSessionStateFieldCompleteness:
         # because PCA sample removal renumbers the surviving samples)
         # + qc_input_frame and qc_input_bqc_label (frozen at Module 1's
         # handoff) + qc_frame (the samples left after PCA exclusion)
-        assert len(qc_fields) == 13
+        # + qc_rt_check_plot/_removed/_kept (the retention time check, for
+        # the reports)
+        assert len(qc_fields) == 16
 
     def test_isotope_field_count(self):
         """Test isotope tracing fields exist (guard against accidental deletion)."""
