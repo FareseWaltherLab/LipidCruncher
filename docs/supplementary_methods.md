@@ -236,6 +236,32 @@ Confidence ellipses: 95% confidence ellipses are drawn around each experimental 
 
 Outlier identification: Samples falling outside the 95% confidence ellipses may indicate potential outliers, suggesting anomalies in sample preparation, data acquisition, or inherent biological differences. The PCA visualization serves as a guide for identifying such samples. Users can select and remove suspected outlier samples from the analysis.
 
+## S4.5 Retention Time Consistency Check
+
+Applies to: LipidSearch and MS-DIAL formats only (formats that report retention times)
+
+Rationale: On reversed-phase liquid chromatography, the retention times of species within one lipid class follow their acyl chains: retention time rises with the total number of carbons and falls with the number of double bonds. A species far from its class's trend is likely misannotated (an isobaric species assigned by the search software) or affected by noise. The check fits this trend for each class and flags species far from it for review. The trend is refitted on every upload, so it adapts to each laboratory's column, gradient and instrument, and to absolute retention time shifts between runs.
+
+Grouping: Species are grouped by lipid class. Ether-linked (O-, P-), hydroxylated (;O2, ;O3, including the hydroxyls implied by m-, d- and t-sphingoid bases) and oxidized species elute apart from the rest of their class, so each such subclass is fitted separately (e.g., PE and PE P-). Total carbons and double bonds are read from the species name. Species whose name has no carbons:double bonds composition (e.g., cholesterol) are not modelled.
+
+Eligibility: A group is modelled only if it has at least 7 species, at least 5 distinct carbons:double bonds compositions, and at least two distinct carbon lengths and two distinct double bond counts. Smaller groups do not determine a trend reliably: with six species or fewer, a robust fit can pass exactly through most points, making the estimated spread zero. Species in groups that are not modelled are never flagged, and the reason a group was not modelled is reported.
+
+Model: Within each group, retention time is regressed on total carbons (C) and double bonds (DB), both centered. The trend becomes more flexible as the group grows: C and DB for every group; C² and DB² added from 20 species; a C×DB interaction added from 60 species. A term is dropped when it adds no information (for example, DB² when the group has only two double bond counts). Every trend the group is large enough for is fitted, and the one with the smallest robust spread is kept, because a more flexible curve can bend to accommodate a cluster of misassigned species.
+
+Robust fitting: Each trend is fitted by robust linear regression with Tukey's biweight function (statsmodels RLM), starting from a median (quantile 0.5) regression fit. No subset of species is selected beforehand: every species in the group enters the fit, and the biweight function down-weights species according to their distance from the trend, giving zero weight to those beyond approximately 4.7 robust standard deviations. Starting from the median fit rather than ordinary least squares prevents a few species many minutes off from pulling the starting trend far enough that the robust fit converges beside them instead of on the majority. The spread is the robust scale estimate of the fit (in minutes).
+
+Leave-one-out prediction: Each species is compared with its group's trend fitted without it, so that a species at the edge of its group cannot pull the trend toward itself. The leave-one-out deviation is computed from the robust fit rather than by refitting once per species: with leverage h taken from the diagonal of X(XᵀWX)⁻¹XᵀW, where W holds the fit's final weights, the leave-one-out deviation is the fitted deviation divided by (1 − h), with 1 − h bounded below at 0.05. This is exact for the weighted fit with weights held fixed. In testing, it agreed with explicit refits on approximately 99% of flag decisions, at a fraction of the computing time.
+
+Scoring and flagging: A species' score is its leave-one-out deviation divided by spread/√(1 − h) (the studentized deleted residual). The prediction for a species at the edge of its group is an extrapolation and therefore less certain, and this scaling accounts for that. A species is flagged when its absolute score exceeds the threshold (default 3) and its absolute deviation is at least the minimum deviation (default 0.2 minutes). The minimum deviation keeps groups with very small spread (a few hundredths of a minute) from flagging differences of no practical consequence. Both values are adjustable.
+
+Low-signal mark: Flagged species whose mean abundance across samples lies in the lowest quarter of all species with a retention time are marked as low signal. The retention time of a faint peak is less precise, so such a flag may reflect imprecise peak picking rather than misannotation.
+
+User review: Flagged species are never removed automatically. LipidCruncher displays observed versus predicted retention time for each class, the flagged species with their deviation, score and low-signal mark, and a per-group summary of the trend fitted and its spread. Users may remove the flagged species from the analysis and may keep any of them they judge to be correctly identified.
+
+Validation: The check was evaluated by planting errors in the LipidSearch and MS-DIAL example datasets: in each modelled group, 5% of species had their retention times shifted by three, five or eight times the group's spread (at least 0.3 minutes), over five random repetitions. At the default settings, 91% (LipidSearch) and 86% (MS-DIAL) of species shifted by five times the spread were flagged, and 97% and 94% of those shifted by eight times the spread. In the data as uploaded, 12.8% and 6.1% of modelled species were flagged. The script used for this evaluation (scripts/rt_model_validation.py) can be run on any LipidSearch or MS-DIAL dataset to choose settings for a given method.
+
+Limitations: The model sees only total carbons and double bonds, so species with the same composition (e.g., PC 16:0_18:1 and PC 18:0_16:1) receive the same prediction and cannot be distinguished. The check assumes that most species in a group are correctly identified; if more than about half of a group were misidentified in the same direction, the trend would follow them. Within-run retention time drift is not modelled.
+
 # S5. Statistical Analysis Framework
 
 ## S5.1 Test Selection

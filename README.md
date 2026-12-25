@@ -27,7 +27,7 @@ Built by [The Farese & Walther Lab](https://www.mskcc.org/research/ski/labs/fare
 Import your data, define experimental conditions, and apply automatic standardization, filtering, and normalization (internal standards, protein concentration, both, or total intensity). Internal standards consistency plots verify sample prep quality.
 
 ### Step 2: Quality Check & Analysis
-Validate your data with box plots, BQC coefficient-of-variation analysis, correlation heatmaps, and PCA—then explore results with bar/pie charts, volcano plots, saturation profiles, chain length distributions, metabolic pathway maps, clustered heatmaps, fatty acid composition analysis, and per-lipid panels with significance brackets for any number of conditions. All on a single integrated page.
+Validate your data with box plots, BQC coefficient-of-variation analysis, a retention time check that flags species off their class's trend, correlation heatmaps, and PCA—then explore results with bar/pie charts, volcano plots, saturation profiles, chain length distributions, metabolic pathway maps, clustered heatmaps, fatty acid composition analysis, and per-lipid panels with significance brackets for any number of conditions. All on a single integrated page.
 
 ---
 
@@ -85,7 +85,7 @@ src/
     │   ├── data_cleaning/       #   Format-specific data cleaning
     │   ├── plotting/            #   14 visualization services
     │   ├── normalization.py     #   Internal standard / protein normalization
-    │   ├── quality_check.py     #   Box plots, BQC, correlation, PCA
+    │   ├── quality_check.py     #   Box plots, BQC, retention time, correlation, PCA
     │   ├── statistical_testing.py  # Parametric & non-parametric tests
     │   ├── report_generator.py  #   PDF report generation
     │   └── lsi_report.py        #   LSI compliance checklist generation
