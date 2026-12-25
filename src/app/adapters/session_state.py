@@ -53,7 +53,8 @@ class SessionState:
                              written only through sidebar_state.py
       confirm_inputs.py    → _preserved_sidebar_bqc_radio, _preserved_sidebar_bqc_label_radio
       data_processing.py   → ingestion_result, grade_config, last_quality_config,
-                             msdial_use_normalized, msdial_data_type_index
+                             msdial_use_normalized, msdial_data_type_index,
+                             _preserved_repeated_names_choice
       internal_standards.py → original_auto_intsta_df, custom_standards_df,
                               custom_standards_mode, standards_source
       standards_plots.py   → standards_consistency_figs
@@ -163,6 +164,9 @@ class SessionState:
     _zero_filter_format: Optional[str] = None
     _preserved_zero_filter_detection_threshold: Optional[float] = None
     _preserved_non_bqc_zero_threshold: Optional[float] = None
+    # data_processing.py: how repeated lipid names are combined (Generic and
+    # Metabolomics Workbench), None until the user chooses.
+    _preserved_repeated_names_choice: Optional[str] = None
     _preserved_bqc_zero_threshold: Optional[float] = None
 
     # --- Normalization (owner: normalization.py) ---
@@ -327,6 +331,7 @@ _STAGES: Tuple[_Stage, ...] = (
             'standards_source', 'standards_consistency_figs',
             '_zero_filter_format', '_preserved_zero_filter_detection_threshold',
             '_preserved_non_bqc_zero_threshold', '_preserved_bqc_zero_threshold',
+            '_preserved_repeated_names_choice',
             'normalized_df', 'selected_classes',
             '_preserved_norm_method_selection', 'normalization_result',
             'class_standard_map', 'standard_concentrations', 'protein_df',
@@ -350,7 +355,7 @@ _STAGES: Tuple[_Stage, ...] = (
             'keep_other_adducts', 'keep_other_adducts_checkbox',
             'customize_adducts', 'customize_adducts_checkbox', 'adduct_choices',
             'msdial_quality_level', 'msdial_data_type_radio',
-            'msdial_quality_level_radio', 'msdial_custom_msms',
+            'msdial_quality_level_radio', 'msdial_custom_msms', 'repeated_names_choice',
             'msdial_show_custom_threshold', 'msdial_custom_score',
             'msdial_msms_only', 'download_removed_species',
             # zero_filtering.py

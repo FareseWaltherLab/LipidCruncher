@@ -53,6 +53,7 @@ from app.ui.sidebar import (
 from app.ui.main_content import (
     display_data_processing_docs,
     build_filter_configs,
+    display_repeated_names_choice,
     run_ingestion_pipeline,
     display_final_filtered_data,
     display_manage_internal_standards,
@@ -252,11 +253,14 @@ def _display_module1(
 
     # Step 2: Format-specific filtering configuration
     grade_config, quality_config, quality_config_dict = build_filter_configs(data_format, raw_df)
+    repeated_names, ready = display_repeated_names_choice(df, experiment, data_format)
+    if not ready:
+        return
 
     # Step 3: Run ingestion pipeline (cached)
     result = run_ingestion_pipeline(
         df, experiment, data_format,
-        grade_config, quality_config, quality_config_dict
+        grade_config, quality_config, quality_config_dict, repeated_names,
     )
     if result is None:
         return

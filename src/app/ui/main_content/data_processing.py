@@ -33,6 +33,7 @@ from app.constants import (
 from app.services.data_cleaning import (
     ADDUCT_NOTE_PREFIX, ANY_ADDUCT, GradeFilterConfig, QualityFilterConfig,
 )
+from app.services.data_cleaning.generic import REPEATS_LARGEST, REPEATS_SUM
 from app.services.filter_guidance import FilterGuidanceService
 from app.ui.content import get_processing_docs, ZERO_FILTERING_DOCS
 from app.ui.filter_guidance import show_notices
@@ -434,6 +435,56 @@ def _display_cached_filter_results(quality_config: dict):
 
 
 
+_REPEAT_CHOICES = {
+    "Sum them (separate peaks of one species)": REPEATS_SUM,
+    "Keep the row with the largest total (the same species measured twice)": REPEATS_LARGEST,
+}
+_REPEAT_NAMES_SHOWN = 10
+
+
+def display_repeated_names_choice(df, experiment, data_format: str) -> Tuple[Optional[str], bool]:
+    """For Generic and Metabolomics Workbench data, ask how lipid names on
+    several rows with different values are combined.
+
+    Returns (choice, ready): the REPEATS_* value or None, and False while
+    names repeat and the user has not chosen (processing waits).
+    """
+    names = StreamlitAdapter.repeated_lipid_names(df, experiment, resolve_format_enum(data_format))
+    if not names:
+        return None, True
+
+    shown = ", ".join(names[:_REPEAT_NAMES_SHOWN])
+    if len(names) > _REPEAT_NAMES_SHOWN:
+        shown += f" and {len(names) - _REPEAT_NAMES_SHOWN} more"
+    st.warning(
+        f"**{len(names)} lipid name{'s appear' if len(names) != 1 else ' appears'} "
+        f"on more than one row with different values:** {shown}. LipidCruncher "
+        "needs one row per lipid, and why a name repeats decides how to combine "
+        "its rows:\n"
+        "- **Separate peaks of one species**, such as isomers whose chains are "
+        "not resolved, eluting at different times: summing gives the species' "
+        "total.\n"
+        "- **The same species measured twice**, as another adduct or in the "
+        "other ion mode: keep one row. Summing would count it twice.\n\n"
+        "Rows that repeat a name with identical values are removed either way."
+    )
+    options = list(_REPEAT_CHOICES)
+    restored = StreamlitAdapter.restore_widget_value(
+        'repeated_names_choice', '_preserved_repeated_names_choice', None,
+    )
+    label = st.radio(
+        "How should repeated lipid names be combined?",
+        options,
+        index=options.index(restored) if restored in options else None,
+        key='repeated_names_choice',
+    )
+    StreamlitAdapter.save_widget_value('repeated_names_choice', '_preserved_repeated_names_choice')
+    if label is None:
+        st.info("Choose how to combine repeated lipid names to continue.")
+        return None, False
+    return _REPEAT_CHOICES[label], True
+
+
 def build_filter_configs(data_format: str, raw_df: pd.DataFrame = None):
     """
     Display format-specific filter configuration UI and build config objects.
@@ -479,7 +530,8 @@ def build_filter_configs(data_format: str, raw_df: pd.DataFrame = None):
 
 
 def run_ingestion_pipeline(df, experiment, data_format,
-                           grade_config, quality_config, quality_config_dict):
+                           grade_config, quality_config, quality_config_dict,
+                           repeated_names=None):
     """
     Execute the ingestion workflow and update session state.
 
@@ -493,6 +545,8 @@ def run_ingestion_pipeline(df, experiment, data_format,
         grade_config: GradeFilterConfig or None
         quality_config: QualityFilterConfig or None
         quality_config_dict: Raw quality config dict or None
+        repeated_names: How repeated lipid names are combined (Generic and
+            Metabolomics Workbench), from display_repeated_names_choice
 
     Returns:
         IngestionResult if successful, None if error or invalid
@@ -509,6 +563,7 @@ def run_ingestion_pipeline(df, experiment, data_format,
             data_format=format_enum,
             grade_config=grade_config,
             quality_config=quality_config,
+            repeated_names=repeated_names,
         )
 
         st.session_state.ingestion_result = result
