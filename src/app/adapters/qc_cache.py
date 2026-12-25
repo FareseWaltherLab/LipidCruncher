@@ -146,13 +146,17 @@ class QualityCheckCache:
     @st.cache_data(
         show_spinner="Computing retention time plots...",
     )
-    def run_retention_time_single(df: pd.DataFrame) -> List[Tuple[go.Figure, pd.DataFrame]]:
-        """Cached single-class retention time plot computation.
+    def run_retention_time_single(
+        df: pd.DataFrame,
+        flagged: Optional[Dict[str, float]] = None,
+    ) -> List[Tuple[go.Figure, pd.DataFrame]]:
+        """Cached single-class retention time plot computation; flagged
+        species (name -> deviation, minutes) are drawn in red.
 
         Returns:
             List of (plot, retention_df) tuples, one per RT group.
         """
-        return RetentionTimePlotterService.plot_single_retention(df)
+        return RetentionTimePlotterService.plot_single_retention(df, flagged)
 
     @staticmethod
     @st.cache_data(

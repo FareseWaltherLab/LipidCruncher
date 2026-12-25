@@ -67,7 +67,7 @@ _MIN_LOO_DIVISOR = 0.05
 _SPHINGOID_HYDROXYLS = {'m': 1, 'd': 2, 't': 3}
 
 # The group of species whose name has no carbons:double bonds (Ch, CoQ9).
-UNPARSED_GROUP = 'Unparsed'
+UNPARSED_GROUP = 'No chain composition'
 
 
 @dataclass

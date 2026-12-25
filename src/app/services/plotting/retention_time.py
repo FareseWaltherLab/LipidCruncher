@@ -9,7 +9,7 @@ Pure logic — no Streamlit dependencies.
 """
 
 import itertools
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import pandas as pd
 import plotly.graph_objects as go
@@ -31,11 +31,16 @@ class RetentionTimePlotterService:
     @staticmethod
     def plot_single_retention(
         df: pd.DataFrame,
+        flagged: Optional[Dict[str, float]] = None,
     ) -> List[Tuple[go.Figure, pd.DataFrame]]:
         """Generate individual retention time plots for each lipid class.
 
         Args:
             df: DataFrame with ClassKey, BaseRt, CalcMass, LipidMolec columns.
+            flagged: Species flagged by the retention time consistency check,
+                each with its deviation from its class's trend (minutes).
+                Given, they are drawn in red and retention_df gets a Flagged
+                column.
 
         Returns:
             List of (figure, retention_df) tuples, one per lipid class,
@@ -57,7 +62,9 @@ class RetentionTimePlotterService:
                 'Retention': class_df['BaseRt'].values,
                 'Species': class_df['LipidMolec'].values,
             })
-            fig = _render_single_plot(retention_df, lipid_class)
+            if flagged is not None:
+                retention_df['Flagged'] = retention_df['Species'].isin(flagged)
+            fig = _render_single_plot(retention_df, lipid_class, flagged or {})
             plots.append((fig, retention_df))
         return plots
 
@@ -164,21 +171,40 @@ class RetentionTimePlotterService:
         return fig
 
 
-def _render_single_plot(retention_df: pd.DataFrame, lipid_class: str) -> go.Figure:
-    """Create a single retention time scatter plot."""
+def _render_single_plot(
+    retention_df: pd.DataFrame, lipid_class: str, flagged: Dict[str, float],
+) -> go.Figure:
+    """Create a single retention time scatter plot, flagged species in red."""
     fig = go.Figure()
 
+    is_flagged = retention_df['Species'].isin(flagged)
+    consistent = retention_df[~is_flagged]
     fig.add_trace(go.Scatter(
-        x=retention_df['Mass'], y=retention_df['Retention'],
-        mode='markers',
+        x=consistent['Mass'], y=consistent['Retention'],
+        mode='markers', name='Consistent',
         marker=dict(size=MARKER_SIZE, color=CLASS_COLORS[0], line=MARKER_LINE),
-        text=retention_df['Species'],
+        text=consistent['Species'],
         hovertemplate=(
             '<b>Mass</b>: %{x:.4f}<br>'
             '<b>Retention time</b>: %{y:.2f}<br>'
             '<b>Species</b>: %{text}<extra></extra>'
         ),
     ))
+    off = retention_df[is_flagged]
+    if not off.empty:
+        fig.add_trace(go.Scatter(
+            x=off['Mass'], y=off['Retention'],
+            mode='markers', name='Flagged',
+            marker=dict(size=MARKER_SIZE, color='red', line=MARKER_LINE),
+            text=off['Species'],
+            customdata=off['Species'].map(flagged).to_numpy(),
+            hovertemplate=(
+                '<b>Mass</b>: %{x:.4f}<br>'
+                '<b>Retention time</b>: %{y:.2f}<br>'
+                '<b>Species</b>: %{text}<br>'
+                '<b>Off its class trend by</b>: %{customdata:+.2f} min<extra></extra>'
+            ),
+        ))
 
     fig.update_layout(
         title=dict(text=lipid_class, font=dict(size=24, color='black')),

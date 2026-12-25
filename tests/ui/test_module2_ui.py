@@ -302,6 +302,19 @@ class TestRetentionTimeCheck:
         assert at.session_state['qc_rt_check_removed'] == []
         assert at.session_state['qc_rt_check_kept'] == []
 
+    def test_flags_red_on_class_plots(self, qc_rt_check_app):
+        at = qc_rt_check_app
+        at.radio(key='rt_viewing_mode').set_value('Individual Mode').run()
+        assert not at.exception
+        pc = at.session_state['qc_retention_time_plot']
+        assert pc.layout.title.text == 'PC'
+        red, = [t for t in pc.data if t.name == 'Flagged']
+        assert sorted(red.text) == sorted(RT_CHECK_OUTLIERS)
+        assert red.marker.color == 'red'
+        # The class plots follow the check's settings.
+        at.number_input(key='rt_check_min_deviation').set_value(3.5).run()
+        assert [t.name for t in at.session_state['qc_retention_time_plot'].data] == ['Consistent']
+
     def test_changed_setting_noted(self, qc_rt_check_app):
         at = qc_rt_check_app
         at.number_input(key='rt_check_threshold').set_value(4.0).run()

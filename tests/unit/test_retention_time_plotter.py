@@ -53,6 +53,23 @@ class TestPlotSingleRetention:
         assert isinstance(fig, go.Figure)
         assert isinstance(df, pd.DataFrame)
 
+    def test_without_flags_one_trace_no_flag_column(self, rt_df):
+        fig, df = RetentionTimePlotterService.plot_single_retention(rt_df)[0]
+        assert len(fig.data) == 1
+        assert 'Flagged' not in df.columns
+
+    def test_flagged_species_red_with_deviation(self, rt_df):
+        plots = RetentionTimePlotterService.plot_single_retention(rt_df, {'PC(18:1)': 1.25})
+        fig, df = plots[0]
+        consistent, flagged = fig.data
+        assert list(consistent.text) == ['PC(16:0)']
+        assert list(flagged.text) == ['PC(18:1)'] and flagged.marker.color == 'red'
+        assert list(flagged.customdata) == [1.25]
+        assert '%{customdata:+.2f} min' in flagged.hovertemplate
+        assert df['Flagged'].tolist() == [False, True]
+        # A class with nothing flagged keeps one trace.
+        assert len(plots[1][0].data) == 1
+
     def test_retention_df_columns(self, rt_df):
         result = RetentionTimePlotterService.plot_single_retention(rt_df)
         _, df = result[0]

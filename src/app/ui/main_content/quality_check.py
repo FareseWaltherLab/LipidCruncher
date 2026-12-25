@@ -16,7 +16,7 @@ Data flow:
           → correlation (read-only)
           → pca (may remove samples) → final_df, updated_experiment
 """
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import pandas as pd
 import streamlit as st
@@ -407,6 +407,10 @@ def _display_retention_time_plots(df: pd.DataFrame, config: QualityCheckConfig) 
             "and classes should follow expected elution order (e.g., TGs elute last "
             "due to high hydrophobicity). Outliers may indicate misidentifications."
         )
+        st.markdown(
+            "In Individual Mode, species flagged by the Retention Time Consistency "
+            "Check below are shown in red."
+        )
 
         # --- Settings ---
         settings_header()
@@ -428,7 +432,7 @@ def _display_retention_time_plots(df: pd.DataFrame, config: QualityCheckConfig) 
         if mode == 'Individual Mode':
             results_header()
 
-            plots = StreamlitAdapter.run_retention_time_single(df)
+            plots = StreamlitAdapter.run_retention_time_single(df, _rt_check_flags(df))
             for idx, (plot, retention_df) in enumerate(plots, 1):
                 # Store first individual plot for PDF report (fallback)
                 if idx == 1:
@@ -472,6 +476,22 @@ def _display_retention_time_plots(df: pd.DataFrame, config: QualityCheckConfig) 
                     "retention_time_comparison.svg", "retention_time_comparison.csv",
                     'qc_rt_svg_comparison', "rt_csv_comparison",
                 )
+
+
+def _rt_check_flags(df: pd.DataFrame) -> Optional[Dict[str, float]]:
+    """The species the consistency check below flags at its current settings,
+    each with its deviation (minutes); None without retention times."""
+    threshold = StreamlitAdapter.restore_widget_value(
+        'rt_check_threshold', '_preserved_rt_check_threshold', DEFAULT_THRESHOLD,
+    )
+    min_deviation = StreamlitAdapter.restore_widget_value(
+        'rt_check_min_deviation', '_preserved_rt_check_min_deviation', DEFAULT_MIN_DEVIATION,
+    )
+    result = StreamlitAdapter.run_retention_time_check(df, float(threshold), float(min_deviation))
+    if result is None:
+        return None
+    flagged = result.species[result.species['Flagged']]
+    return dict(zip(flagged['LipidMolec'], flagged['Deviation']))
 
 
 # =============================================================================
