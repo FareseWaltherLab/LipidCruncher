@@ -24,6 +24,7 @@ from app.constants import (
     ZERO_FILTER_NON_BQC_DEFAULT,
 )
 from app.models.experiment import ExperimentConfig
+from app.services.data_cleaning.generic import REPEATS_SUM
 from app.services.retention_time_model import DEFAULT_MIN_DEVIATION, DEFAULT_THRESHOLD
 from app.services.zero_filtering import ZeroFilteringService, ZeroFilterConfig
 
@@ -323,6 +324,26 @@ class FilterGuidanceService:
             "Differences between conditions are less trustworthy for these lipids "
             "than for the rest. Say so if you report them.",
             loosened=True,
+        )]
+
+    # ── Repeated lipid names (Generic, Metabolomics Workbench) ───────────
+
+    @staticmethod
+    def repeated_names_notices(count: int, choice: str) -> List[FilterNotice]:
+        """A notice for how lipid names on several rows with different
+        values were combined (REPEATS_SUM or REPEATS_LARGEST); there is no
+        default, the user is asked."""
+        names = f"{count} repeated lipid name{'s' if count != 1 else ''}"
+        if choice == REPEATS_SUM:
+            return [FilterNotice(
+                f"{names}: rows summed (separate peaks of one species)",
+                "Each repeated name's rows were added together.",
+                loosened=False,
+            )]
+        return [FilterNotice(
+            f"{names}: row with the largest total kept (the same species measured twice)",
+            "Each repeated name's other rows were removed.",
+            loosened=False,
         )]
 
     # ── Retention time check ────────────────────────────────────────────

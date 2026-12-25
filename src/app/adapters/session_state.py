@@ -57,7 +57,8 @@ class SessionState(AIStudioState, IsotopeState):
       confirm_inputs.py    → _preserved_sidebar_bqc_radio, _preserved_sidebar_bqc_label_radio
       data_processing.py   → ingestion_result, grade_config, last_quality_config,
                              msdial_use_normalized, msdial_data_type_index,
-                             _preserved_repeated_names_choice
+                             _preserved_repeated_names_choice,
+                             repeated_names_combined
       internal_standards.py → original_auto_intsta_df, custom_standards_df,
                               custom_standards_mode, standards_source
       standards_plots.py   → standards_consistency_figs
@@ -186,6 +187,8 @@ class SessionState(AIStudioState, IsotopeState):
     # data_processing.py: how repeated lipid names are combined (Generic and
     # Metabolomics Workbench), None until the user chooses.
     _preserved_repeated_names_choice: Optional[str] = None
+    # ... and, for the reports, (how many names repeated, the choice).
+    repeated_names_combined: Optional[Tuple[int, str]] = None
     _preserved_bqc_zero_threshold: Optional[float] = None
 
     # --- Normalization (owner: normalization.py) ---
@@ -361,7 +364,7 @@ _STAGES: Tuple[_Stage, ...] = (
             'standards_source', 'standards_consistency_figs',
             '_zero_filter_format', '_preserved_zero_filter_detection_threshold',
             '_preserved_non_bqc_zero_threshold', '_preserved_bqc_zero_threshold',
-            '_preserved_repeated_names_choice',
+            '_preserved_repeated_names_choice', 'repeated_names_combined',
             'normalized_df', 'selected_classes',
             '_preserved_norm_method_selection', 'normalization_result',
             'class_standard_map', 'standard_concentrations', 'protein_df',

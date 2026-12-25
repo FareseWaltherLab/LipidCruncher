@@ -6,8 +6,10 @@ it. For separate peaks of one species (isomers, Wei's Skyline data) that
 lost signal and could flip a fold change. Now the user is shown the names
 and chooses: sum them, or keep the row with the largest total.
 """
+import io
 from pathlib import Path
 
+import pandas as pd
 from streamlit.testing.v1 import AppTest
 
 from app.constants import PAGE_APP
@@ -77,3 +79,16 @@ def test_identical_rows_alone_ask_nothing(fake_uploads):
     at = _uploaded(fake_uploads, CSV.replace(b"PC 34:1,400,380,900,880\n", b""))
     assert not [w for w in at.warning if 'more than one row' in w.value]
     assert at.session_state['ingestion_result'] is not None
+
+
+def test_the_choice_reaches_the_reports(fake_uploads, captured_downloads):
+    """The PDF cover and the LSI report share this list of filter changes."""
+    at = _uploaded(fake_uploads)
+    at.radio(key=CHOICE).set_value(at.radio(key=CHOICE).options[0]).run()
+    at.radio(key='norm_method_selection').set_value('None (pre-normalized data)').run()
+    [b for b in at.button if b.label.startswith('Next')][0].click().run()
+    assert not at.exception, at.exception
+    report = pd.read_csv(io.BytesIO(captured_downloads['lsi_download_csv']))
+    changes = dict(zip(report['Item'], report['Value']))['Filters changed from defaults']
+    assert "1 repeated lipid name: rows summed (separate peaks of one species)" in changes
+
