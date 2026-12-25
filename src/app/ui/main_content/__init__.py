@@ -13,6 +13,7 @@ from app.ui.main_content.data_processing import (
     display_msdial_data_type_selection,
     display_quality_filtering_config,
     build_filter_configs,
+    display_repeated_names_choice,
     run_ingestion_pipeline,
     display_final_filtered_data,
 )
@@ -36,6 +37,7 @@ __all__ = [
     'display_msdial_data_type_selection',
     'display_quality_filtering_config',
     'build_filter_configs',
+    'display_repeated_names_choice',
     'run_ingestion_pipeline',
     'display_final_filtered_data',
     # internal_standards

@@ -144,7 +144,8 @@ MS-DIAL provides quality metrics for filtering:
 | 5. ClassKey Extraction | Extract class from lipid name |
 | 6. Data Type Conversion | Convert intensity to numeric (non-numeric → 0) |
 | 7. Conditions Storage | Store conditions for experiment setup suggestions |
-| 8. Zero Filtering | Remove species failing zero threshold (**configurable below**) |
+| 8. Repeated Names | Drop rows repeating a name with identical values; for a name on several rows with different values, sum them or keep the largest, as you choose (**asked below**) |
+| 9. Zero Filtering | Remove species failing zero threshold (**configurable below**) |
 """,
 
     FORMAT_GENERIC: """
@@ -157,7 +158,7 @@ MS-DIAL provides quality metrics for filtering:
 | 3. ClassKey Extraction | Extract class from lipid name (e.g., `PC 16:0_18:1` → `PC`) |
 | 4. Data Type Conversion | Convert intensity to numeric (non-numeric → 0) |
 | 5. Invalid Lipid Removal | Remove empty names, single special characters |
-| 6. Duplicate Removal | Remove duplicates by LipidMolec |
+| 6. Repeated Names | Drop rows repeating a name with identical values; for a name on several rows with different values, sum them or keep the largest, as you choose (**asked below**) |
 | 7. Zero Filtering | Remove species failing zero threshold (**configurable below**) |
 """
 }

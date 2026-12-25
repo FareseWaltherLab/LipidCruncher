@@ -36,7 +36,8 @@ class Module1Cache:
         experiment: ExperimentConfig,
         data_format: Optional[DataFormat] = None,
         grade_config: Optional[GradeFilterConfig] = None,
-        quality_config: Optional[QualityFilterConfig] = None
+        quality_config: Optional[QualityFilterConfig] = None,
+        repeated_names: Optional[str] = None,
     ) -> IngestionResult:
         """
         Cached data ingestion workflow wrapper.
@@ -47,6 +48,8 @@ class Module1Cache:
             data_format: Data format enum
             grade_config: Grade filter config (LipidSearch only)
             quality_config: Quality filter config (MS-DIAL only)
+            repeated_names: How repeated lipid names are combined (Generic
+                and Metabolomics Workbench only)
 
         Returns:
             IngestionResult with cleaned data, standards, format, and validation info.
@@ -56,9 +59,19 @@ class Module1Cache:
             data_format=data_format,
             grade_config=grade_config,
             quality_config=quality_config,
+            repeated_names=repeated_names,
         )
 
         return DataIngestionWorkflow.run(df, config)
+
+    @staticmethod
+    @st.cache_data(show_spinner=False, hash_funcs={ExperimentConfig: hash}, max_entries=20)
+    def repeated_lipid_names(
+        df: pd.DataFrame, experiment: ExperimentConfig, data_format: DataFormat,
+    ) -> List[str]:
+        """Cached: lipid names on several rows with different values
+        (Generic and Metabolomics Workbench data only)."""
+        return DataIngestionWorkflow.repeated_names(df, experiment, data_format)
 
     @staticmethod
     @st.cache_data(

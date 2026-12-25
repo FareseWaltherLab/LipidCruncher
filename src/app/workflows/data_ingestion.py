@@ -23,6 +23,7 @@ from ..services.data_cleaning import (
     GradeFilterConfig,
     QualityFilterConfig,
     DataCleaningError,
+    GenericCleaner,
 )
 from ..services.standards import (
     StandardsService
@@ -64,6 +65,10 @@ class IngestionConfig:
     data_format: Optional[DataFormat] = None  # None = auto-detect
     grade_config: Optional[GradeFilterConfig] = None  # LipidSearch only
     quality_config: Optional[QualityFilterConfig] = None  # MS-DIAL only
+    # Generic and Metabolomics Workbench: how a lipid name on several rows
+    # with different values is combined (REPEATS_SUM / REPEATS_LARGEST;
+    # None keeps its first row).
+    repeated_names: Optional[str] = None
 
 
 class DataIngestionWorkflow:
@@ -124,7 +129,8 @@ class DataIngestionWorkflow:
                 experiment=config.experiment,
                 data_format=data_format,
                 grade_config=config.grade_config,
-                quality_config=config.quality_config
+                quality_config=config.quality_config,
+                repeated_names=config.repeated_names,
             )
             result.cleaned_df = cleaning_result.cleaned_df
             result.internal_standards_df = cleaning_result.internal_standards_df
@@ -145,6 +151,22 @@ class DataIngestionWorkflow:
                 result.validation_warnings.extend(validation.errors)
 
         return result
+
+    @staticmethod
+    def repeated_names(
+        df: pd.DataFrame, experiment: ExperimentConfig, data_format: DataFormat,
+    ) -> List[str]:
+        """Lipid names on several rows with different values, which the
+        user must say how to combine (``IngestionConfig.repeated_names``).
+        Only Generic and Metabolomics Workbench data: the other formats'
+        cleaners choose one row per lipid by its identification quality."""
+        if data_format not in (DataFormat.GENERIC, DataFormat.METABOLOMICS_WORKBENCH):
+            return []
+        try:
+            return GenericCleaner.repeated_names(df, experiment)
+        except (KeyError, ValueError):
+            # Columns the cleaner cannot read: ingestion reports why.
+            return []
 
     @staticmethod
     def analysis_frame(

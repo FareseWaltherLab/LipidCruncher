@@ -100,7 +100,7 @@ Deduplication is handled differently depending on the data format:
 
 - MS-DIAL: When duplicates exist, the entry with the highest Total Score is retained; if no score is available, the first occurrence is kept
 
-- Generic and Metabolomics Workbench: Duplicate entries based on LipidMolec are removed, keeping the first occurrence
+- Generic and Metabolomics Workbench: Rows that repeat a lipid name (after name standardization) with identical values are removed. When a name appears on several rows with different values, LipidCruncher lists the names and asks how to combine them before processing continues: summing the rows, for separate chromatographic peaks of one species (for example isomers whose acyl chains are not resolved), or keeping the row with the largest total across samples, for the same species measured twice (for example as another adduct or in the other ion mode), where summing would count it twice. Until 2026-12, the first occurrence was kept without asking.
 
 ## S2.3 Quality-Based Filtering
 

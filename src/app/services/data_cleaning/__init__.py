@@ -48,7 +48,8 @@ class DataCleaningService:
         experiment: ExperimentConfig,
         data_format: DataFormat,
         grade_config: Optional[GradeFilterConfig] = None,
-        quality_config: Optional[QualityFilterConfig] = None
+        quality_config: Optional[QualityFilterConfig] = None,
+        repeated_names: Optional[str] = None,
     ) -> CleaningResult:
         """
         Clean data using appropriate cleaner based on the format.
@@ -59,6 +60,9 @@ class DataCleaningService:
             data_format: Format type (from FormatDetectionService).
             grade_config: Optional grade filtering config (LipidSearch only).
             quality_config: Optional quality filtering config (MS-DIAL only).
+            repeated_names: How a lipid name on several rows with different
+                values is combined (Generic and Metabolomics Workbench only):
+                REPEATS_SUM, REPEATS_LARGEST, or None to keep its first row.
 
         Returns:
             CleaningResult containing cleaned_df, internal_standards_df, and messages.
@@ -73,6 +77,7 @@ class DataCleaningService:
         config = {
             LipidSearchCleaner: grade_config,
             MSDIALCleaner: quality_config,
+            GenericCleaner: repeated_names,
         }.get(cleaner_cls)
         cleaned_df, messages = cleaner_cls.clean(df, experiment, config)
 

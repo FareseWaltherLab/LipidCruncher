@@ -10,6 +10,17 @@ from ...models.experiment import ExperimentConfig
 from .base import BaseDataCleaner
 from .exceptions import EmptyDataError
 
+# How a lipid name on several rows with different values is combined (rows
+# that repeat a name with identical values are always dropped):
+# separate peaks of one species (isomers whose chains are not resolved) are
+# summed; the same species measured twice (another adduct or polarity) keeps
+# its row with the largest total over the samples.
+REPEATS_SUM = 'sum'
+REPEATS_LARGEST = 'largest'
+
+# Repeated names listed in a message, at most.
+_NAMES_SHOWN = 5
+
 
 class GenericCleaner(BaseDataCleaner):
     """
@@ -29,7 +40,7 @@ class GenericCleaner(BaseDataCleaner):
     def clean(
         df: pd.DataFrame,
         experiment: ExperimentConfig,
-        config: None = None,
+        config: Optional[str] = None,
     ) -> Tuple[pd.DataFrame, List[str]]:
         """
         Clean Generic format data.
@@ -37,7 +48,9 @@ class GenericCleaner(BaseDataCleaner):
         Args:
             df: Generic DataFrame (already column-standardized).
             experiment: Experiment configuration.
-            config: Unused; Generic data has no filter configuration.
+            config: How a name on several rows with different values is
+                combined: REPEATS_SUM, REPEATS_LARGEST, or None to keep its
+                first row (the app asks the user; see repeated_names).
 
         Returns:
             Tuple of (cleaned_df, messages_list).
@@ -65,10 +78,9 @@ class GenericCleaner(BaseDataCleaner):
         # Step 3: Convert intensity columns to numeric
         df = GenericCleaner.convert_columns_to_numeric(df, experiment.full_samples_list)
 
-        # Step 4: Remove duplicates
-        df, msg = GenericCleaner._step_remove_duplicates(df)
-        if msg:
-            messages.append(msg)
+        # Step 4: Combine repeated names
+        df, step_messages = GenericCleaner._step_remove_duplicates(df, config)
+        messages.extend(step_messages)
 
         # Step 5: Remove all-zero rows
         df, msg = GenericCleaner._step_remove_zero_rows(df)
@@ -86,14 +98,53 @@ class GenericCleaner(BaseDataCleaner):
     # ==================== Cleaning Steps ====================
 
     @staticmethod
-    def _step_remove_duplicates(df: pd.DataFrame) -> Tuple[pd.DataFrame, Optional[str]]:
-        """Remove duplicates step."""
-        pre_count = len(df)
-        df = df.drop_duplicates(subset=['LipidMolec'])
+    def repeated_names(df: pd.DataFrame, experiment: ExperimentConfig) -> List[str]:
+        """Lipid names on several rows with different values, in the order
+        they first appear, as cleaning would meet them (after name
+        standardization, which can give two spellings one name)."""
+        df = GenericCleaner._extract_columns(df, experiment.full_samples_list)
+        df, _ = GenericCleaner._step_remove_invalid_rows(df)
+        df = GenericCleaner.convert_columns_to_numeric(df, experiment.full_samples_list)
+        df = df.drop_duplicates()
+        return df.loc[df['LipidMolec'].duplicated(), 'LipidMolec'].unique().tolist()
 
-        removed = pre_count - len(df)
-        msg = f"Removed {removed} duplicate entries" if removed > 0 else None
-        return df, msg
+    @staticmethod
+    def _step_remove_duplicates(
+        df: pd.DataFrame, policy: Optional[str],
+    ) -> Tuple[pd.DataFrame, List[str]]:
+        """Drop rows repeating a name with identical values, then combine a
+        name's remaining rows as ``policy`` says (see REPEATS_SUM)."""
+        messages = []
+        pre_count = len(df)
+        df = df.drop_duplicates()
+        if len(df) < pre_count:
+            messages.append(
+                f"Removed {pre_count - len(df)} duplicate rows (identical values)"
+            )
+
+        repeated = df['LipidMolec'].duplicated(keep=False)
+        if not repeated.any():
+            return df, messages
+        names = df.loc[repeated, 'LipidMolec'].unique().tolist()
+        shown = ", ".join(names[:_NAMES_SHOWN]) + (", ..." if len(names) > _NAMES_SHOWN else "")
+        sample_cols = [c for c in df.columns if c.startswith('intensity[')]
+        if policy == REPEATS_SUM:
+            keys = [c for c in df.columns if c not in sample_cols]
+            df = df.groupby(keys, sort=False, as_index=False, dropna=False)[sample_cols].sum()
+            messages.append(f"Summed the rows of {len(names)} repeated names: {shown}")
+        elif policy == REPEATS_LARGEST:
+            total = df[sample_cols].sum(axis=1)
+            df = df.loc[total.groupby(df['LipidMolec'], sort=False).idxmax().sort_values()]
+            messages.append(
+                f"Kept the row with the largest total of {len(names)} repeated names: {shown}"
+            )
+        else:
+            df = df.drop_duplicates(subset=['LipidMolec'])
+            messages.append(
+                f"Removed duplicate rows of {len(names)} repeated names, keeping "
+                f"each one's first row: {shown}"
+            )
+        return df, messages
 
     # ==================== Column Extraction ====================
 

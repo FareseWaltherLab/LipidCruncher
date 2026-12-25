@@ -1749,6 +1749,68 @@ class TestMSDIALEdgeCases:
 # Generic Format ClassKey Edge Cases (Bug Fix Tests)
 # =============================================================================
 
+class TestGenericRepeatedNames:
+    """A lipid name on several rows: identical rows are dropped; rows with
+    different values are summed, or the largest is kept, as the user chose
+    (before 2026-12-25 the first row was kept silently, losing the other
+    peaks of a species)."""
+
+    @staticmethod
+    def _df():
+        return pd.DataFrame({
+            'LipidMolec': ['PC 34:1', 'PE 36:2', 'PC 34:1', 'PE 36:2', 'TG 52:2'],
+            'ClassKey': ['PC', 'PE', 'PC', 'PE', 'TG'],
+            'intensity[s1]': [1000, 800, 400, 800, 500],
+            'intensity[s2]': [1100, 790, 380, 790, 520],
+            'intensity[s3]': [900, 600, 1900, 600, 700],
+            'intensity[s4]': [950, 610, 1880, 610, 710],
+        })
+
+    def _row(self, cleaned, name):
+        return cleaned.set_index('LipidMolec').loc[
+            name, [f'intensity[s{i}]' for i in range(1, 5)]
+        ].tolist()
+
+    def test_repeated_names_lists_only_differing_rows(self, simple_experiment_2x2):
+        assert GenericCleaner.repeated_names(self._df(), simple_experiment_2x2) == ['PC 34:1']
+
+    def test_sum(self, simple_experiment_2x2):
+        from app.services.data_cleaning.generic import REPEATS_SUM
+        cleaned, messages = GenericCleaner.clean(self._df(), simple_experiment_2x2, REPEATS_SUM)
+        assert list(cleaned['LipidMolec']) == ['PC 34:1', 'PE 36:2', 'TG 52:2']
+        assert self._row(cleaned, 'PC 34:1') == [1400, 1480, 2800, 2830]
+        assert self._row(cleaned, 'PE 36:2') == [800, 790, 600, 610]
+        assert "Removed 1 duplicate rows (identical values)" in messages
+        assert "Summed the rows of 1 repeated names: PC 34:1" in messages
+
+    def test_largest(self, simple_experiment_2x2):
+        from app.services.data_cleaning.generic import REPEATS_LARGEST
+        cleaned, _ = GenericCleaner.clean(self._df(), simple_experiment_2x2, REPEATS_LARGEST)
+        # The second PC 34:1 row has the larger total (4560 vs 3950).
+        assert self._row(cleaned, 'PC 34:1') == [400, 380, 1900, 1880]
+        assert list(cleaned['LipidMolec']) == ['PE 36:2', 'PC 34:1', 'TG 52:2']
+
+    def test_no_choice_keeps_the_first_and_names_them(self, simple_experiment_2x2):
+        cleaned, messages = GenericCleaner.clean(self._df(), simple_experiment_2x2)
+        assert self._row(cleaned, 'PC 34:1') == [1000, 1100, 900, 950]
+        assert any("keeping each one's first row: PC 34:1" in m for m in messages)
+
+    def test_sum_keeps_rows_without_a_class(self, simple_experiment_2x2):
+        from app.services.data_cleaning.generic import REPEATS_SUM
+        df = self._df()
+        df['ClassKey'] = None
+        cleaned, _ = GenericCleaner.clean(df, simple_experiment_2x2, REPEATS_SUM)
+        assert len(cleaned) == 3
+
+    def test_other_formats_are_not_asked(self, simple_experiment_2x2):
+        from app.workflows.data_ingestion import DataIngestionWorkflow
+        df = self._df()
+        assert DataIngestionWorkflow.repeated_names(
+            df, simple_experiment_2x2, DataFormat.GENERIC) == ['PC 34:1']
+        assert DataIngestionWorkflow.repeated_names(
+            df, simple_experiment_2x2, DataFormat.LIPIDSEARCH) == []
+
+
 class TestGenericCleanerClassKeyEdgeCases:
     """
     Edge case tests for ClassKey column handling in Generic format.
