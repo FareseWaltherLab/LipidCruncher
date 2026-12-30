@@ -272,6 +272,11 @@ def _display_whats_new() -> None:
           to sum the rows (separate peaks of one species) or keep the largest (the same species
           measured twice). It used to keep the first row without asking. The choice is listed
           in the PDF and LSI reports
+        - **Adducts When the Standard Disagrees**: For LipidSearch data, a class with its own
+          internal standard is still quantified in the standard's adduct, unless most of its
+          species' signal is in another adduct. Then the class uses its species' main adduct,
+          so they are no longer removed, and the note after cleaning flags that its
+          normalization is approximate. Choose the adduct per class to match the standard anyway
         """)
 
     with st.expander("Version 1.5 (November 24, 2026)", expanded=False):

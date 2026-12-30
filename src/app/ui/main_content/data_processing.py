@@ -177,7 +177,13 @@ def display_adduct_config(df: pd.DataFrame) -> Tuple[bool, Optional[Dict[str, st
             "standard's adduct (e.g. PC as [M+H]+ when the PC standard is "
             "[M+H]+), so species and standard respond alike. Species of that "
             "class seen only in other adducts are **removed** by default: "
-            "their signal is on a different scale from the standard's."
+            "their signal is on a different scale from the standard's.\n\n"
+            "If most of a class's species signal is in another adduct than "
+            "its standard (the standard can be identified in a minor adduct), "
+            "the class is quantified in its species' main adduct instead, and "
+            "the note after processing flags it: normalizing against that "
+            "standard is then approximate. To match the standard anyway, "
+            "choose its adduct below."
         )
         st.checkbox(
             "Keep species measured in other adducts",
@@ -207,9 +213,10 @@ def _display_class_adduct_choices(df: pd.DataFrame) -> Optional[Dict[str, str]]:
         "Choose the adduct per class",
         key=widget_key,
         on_change=on_change,
-        help="**Default**: the class's internal standard's adduct, or each "
-             "species' best-graded identification if the class has no "
-             "standard of its own. An adduct: quantify the class in that "
+        help="**Default**: the class's internal standard's adduct (its "
+             "species' main adduct if most of their signal is in another), "
+             "or each species' best-graded identification if the class has "
+             "no standard of its own. An adduct: quantify the class in that "
              "adduct (species not seen in it follow the option above). "
              f"**{ANY_ADDUCT}**: each species' best-graded identification.",
     )

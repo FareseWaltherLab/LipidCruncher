@@ -45,7 +45,7 @@ experiment setup in the sidebar, with each sample named after its raw file
 | 2. Data Type Conversion | Convert intensity columns to numeric (non-numeric → 0) |
 | 3. Grade Filtering | Filter by quality grade (**configurable below**) |
 | 4. Lipid Name Standardization | Standardize to LIPID MAPS shorthand (`Class chains`) |
-| 5. Adduct Matching | A class with its own internal standard is quantified in the standard's adduct (`MainIon`); its species seen only in other adducts are removed (**configurable below**) |
+| 5. Adduct Matching | A class with its own internal standard is quantified in the standard's adduct (`MainIon`), or in its species' main adduct if most of their signal is in another; its species seen only in other adducts are removed (**configurable below**) |
 | 6. Best Peak Selection | One entry per lipid: best grade first, then highest TotalSmpIDRate(%) |
 | 7. Column Projection | Keep LipidMolec, ClassKey, CalcMass, BaseRt, TotalGrade, MainIon, FAKey and the intensity columns; drop extended-export extras (`OrgMeanArea[*]`, `MeanHeight[*]`, `MeanConc[*]`, `LipidMolecGroup`, …) |
 | 8. Zero Filtering | Remove species failing zero threshold (**configurable below**) |
@@ -64,7 +64,18 @@ export (detected automatically, e.g. `PC 15:0_18:1+D7`) is quantified in the
 standard's adduct: for PC with an `[M+H]+` standard, a species' `[M+H]+` row is
 used even when another adduct graded better. A species of that class seen
 **only** in other adducts is removed by default; **Configure Adducts** can keep
-it, on a scale that differs from the standard's. Classes without a standard of
+it, on a scale that differs from the standard's.
+
+**When the standard and its species disagree.** A standard's adduct reflects how
+the spiked standard was identified, which is not always how its class ionises
+(e.g. a PI standard identified only as `[M-H]-` while most PI signal is
+`[M+NH4]+`). Matching it would remove most of the class, so when most of a
+class's species signal is in another adduct than its standard, the class is
+quantified in that **main adduct** instead. The note after cleaning flags these
+classes: normalizing them against their standard mixes ion types, so their
+concentrations are approximate. To match the standard anyway, choose its adduct
+under **Choose the adduct per class**, or normalize the class with another
+standard. Classes without a standard of
 their own keep each species' best row (best grade, then TotalSmpIDRate(%)). The
 standard's adduct is taken from the standards in the export; standards uploaded
 as a separate table carry no adduct, so they cannot set one. **Choose the adduct
