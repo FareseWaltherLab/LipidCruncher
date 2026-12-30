@@ -98,8 +98,9 @@ class LipidSearchCleaner(BaseDataCleaner):
         # (every row left is grade-eligible: step 3 applied the same mask)
         candidates = df
         keep_other = config.keep_other_adducts if config else False
-        df, anchors, removed = LipidSearchCleaner._match_standard_adducts(
+        df, anchors, removed, mismatched = LipidSearchCleaner._match_standard_adducts(
             candidates, keep_other, config.class_adducts if config else None,
+            [f'intensity[{s}]' for s in experiment.full_samples_list],
         )
 
         # Step 6: Select best AUC for each lipid
@@ -121,7 +122,7 @@ class LipidSearchCleaner(BaseDataCleaner):
         # for not matching its standard, and which classes still mix adducts.
         msg = LipidSearchCleaner._adduct_note(
             candidates, df, anchors, removed, keep_other,
-            config.class_adducts if config else None,
+            config.class_adducts if config else None, mismatched,
         )
         if msg:
             messages.append(msg)
@@ -143,11 +144,24 @@ class LipidSearchCleaner(BaseDataCleaner):
         ).drop(columns=['_priority'])
 
     @staticmethod
+    def _main_adduct(species: pd.DataFrame, sample_cols: List[str]) -> Optional[str]:
+        """The adduct carrying the most signal across these species' rows
+        (ties: the one with more species). None without species."""
+        if species.empty:
+            return None
+        cols = [c for c in sample_cols if c in species.columns]
+        tally = species.assign(_signal=species[cols].sum(axis=1)).groupby('MainIon').agg(
+            signal=('_signal', 'sum'), count=('LipidMolec', 'nunique'),
+        )
+        return tally.sort_values(['signal', 'count'], ascending=False).index[0]
+
+    @staticmethod
     def _match_standard_adducts(
         df: pd.DataFrame,
         keep_other: bool,
         class_adducts: Optional[Dict[str, str]] = None,
-    ) -> Tuple[pd.DataFrame, Dict[str, List[str]], pd.DataFrame]:
+        sample_cols: Optional[List[str]] = None,
+    ) -> Tuple[pd.DataFrame, Dict[str, List[str]], pd.DataFrame, Dict[str, List[str]]]:
         """Quantify each class that has its own internal standard in the
         standard's adduct (``MainIon``), or in the adduct the user chose.
 
@@ -158,15 +172,22 @@ class LipidSearchCleaner(BaseDataCleaner):
         selected later). A species seen only in other adducts is removed,
         unless ``keep_other``. Classes without a standard of their own are
         unchanged. The standard's adduct is that of its best row.
-        ``class_adducts`` overrides it per class, gives a class without a
-        standard an adduct, or (``ANY_ADDUCT``) leaves a class unmatched.
+
+        A standard's adduct reflects how the spiked standard was identified,
+        not always how its class ionises: where most of the class's species
+        signal (over ``sample_cols``) is in another adduct, the class is
+        quantified in that main adduct instead, so most species are kept,
+        and the class is listed as not matching its standard.
+        ``class_adducts`` overrides either per class, gives a class without
+        a standard an adduct, or (``ANY_ADDUCT``) leaves a class unmatched.
 
         Returns:
-            The rows to select from; each anchored class's adducts; and the
-            best row of each species removed (or kept) for not matching.
+            The rows to select from; each anchored class's adducts; the best
+            row of each species removed (or kept) for not matching; and the
+            standard's adducts of each class quantified in another adduct.
         """
         if 'MainIon' not in df.columns or df.empty:
-            return df, {}, df.iloc[0:0]
+            return df, {}, df.iloc[0:0], {}
         df = df.assign(MainIon=df['MainIon'].astype(str).str.strip())
         is_standard = StandardsService.detect_standards(df)
         standards = LipidSearchCleaner._best_first(df[is_standard]).drop_duplicates(
@@ -176,15 +197,24 @@ class LipidSearchCleaner(BaseDataCleaner):
             cls: sorted(set(group['MainIon']))
             for cls, group in standards.groupby('ClassKey')
         }
+        species = df[~is_standard]
+        mismatched = {}
+        for cls, standard_ions in list(anchors.items()):
+            main = LipidSearchCleaner._main_adduct(
+                species[species['ClassKey'] == cls], sample_cols or [],
+            )
+            if main is not None and main not in standard_ions:
+                mismatched[cls] = standard_ions
+                anchors[cls] = [main]
         for cls, adduct in (class_adducts or {}).items():
+            mismatched.pop(cls, None)
             if adduct == ANY_ADDUCT:
                 anchors.pop(cls, None)
             else:
                 anchors[cls] = [adduct]
         if not anchors:
-            return df, {}, df.iloc[0:0]
+            return df, {}, df.iloc[0:0], {}
 
-        species = df[~is_standard]
         anchored = species['ClassKey'].isin(list(anchors))
         matches = pd.Series(
             [ion in anchors.get(cls, ()) for cls, ion in
@@ -197,7 +227,7 @@ class LipidSearchCleaner(BaseDataCleaner):
             'LipidMolec',
         )
         keep = ~anchored | matches | (other_only & keep_other)
-        return pd.concat([df[is_standard], species[keep]]), anchors, unmatched
+        return pd.concat([df[is_standard], species[keep]]), anchors, unmatched, mismatched
 
     @staticmethod
     def _adduct_note(
@@ -207,12 +237,13 @@ class LipidSearchCleaner(BaseDataCleaner):
         unmatched: pd.DataFrame,
         keep_other: bool,
         class_adducts: Optional[Dict[str, str]] = None,
+        mismatched: Optional[Dict[str, List[str]]] = None,
     ) -> Optional[str]:
         """Explain which adduct each class was quantified from.
 
         ``candidates`` are the grade-eligible rows before one row per lipid
-        was kept; ``kept`` the rows kept; ``anchors`` and ``unmatched`` come
-        from ``_match_standard_adducts``. None when the export has no MainIon
+        was kept; ``kept`` the rows kept; ``anchors``, ``unmatched`` and
+        ``mismatched`` come from ``_match_standard_adducts``. None when the export has no MainIon
         column or every class is measured in one adduct.
         """
         if 'MainIon' not in candidates.columns or 'MainIon' not in kept.columns:
@@ -233,6 +264,9 @@ class LipidSearchCleaner(BaseDataCleaner):
                               & species['MainIon'].isin(adducts)]
             other = unmatched[unmatched['ClassKey'] == cls]
             chosen = ", your choice" if cls in (class_adducts or {}) else ""
+            if cls in (mismatched or {}):
+                chosen = (f", its species' main adduct; its standard is "
+                          f"{' / '.join(mismatched[cls])}")
             text = f"{cls} ({' / '.join(adducts)}{chosen}): {len(matched)} species"
             if len(other):
                 text += (
@@ -243,9 +277,21 @@ class LipidSearchCleaner(BaseDataCleaner):
         if anchored:
             parts.append(
                 "Classes quantified in one adduct (their internal standard's, "
-                "so species and standard respond alike, or the one you chose): "
-                + "; ".join(anchored) + "."
+                "so species and standard respond alike; their species' main "
+                "adduct where the standard was measured in another; or the "
+                "one you chose): " + "; ".join(anchored) + "."
             )
+            if mismatched:
+                parts.append(
+                    f"**{', '.join(sorted(mismatched))}:** most of the species "
+                    "signal is in another adduct than the class's internal "
+                    "standard, so the class is quantified in its species' main "
+                    "adduct, which keeps more of them. Normalizing against that "
+                    "standard mixes ion types, so concentrations are approximate. "
+                    "To match the standard instead, choose its adduct under "
+                    "**Configure Adducts → Choose the adduct per class**, or "
+                    "normalize the class with another standard."
+                )
             if len(unmatched) and not keep_other:
                 parts.append(
                     "To keep the removed species, turn on **Keep species "

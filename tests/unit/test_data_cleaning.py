@@ -705,19 +705,24 @@ class TestLipidSearchAdducts:
     def _row(base, **changes):
         return {**base, 'TotalSmpIDRate(%)': 90.0, **changes}
 
+    @staticmethod
+    def _signal(value):
+        return {f'intensity[s{i}]': value for i in range(1, 5)}
+
     @pytest.fixture
     def export(self, lipidsearch_df):
         """PC has an [M+H]+ standard. PC(16:0_18:1) is also seen, better
-        graded, as [M+HCOO]-; PC(18:0_18:1) only as [M+HCOO]-. PE and TG
-        have no standard; PE also has an [M-H]- species."""
+        graded, as [M+HCOO]-; PC(18:0_18:1) only as [M+HCOO]-; most PC
+        signal is [M+H]+. PE and TG have no standard; PE also has an [M-H]-
+        species."""
         pc, pe = lipidsearch_df.iloc[0].to_dict(), lipidsearch_df.iloc[1].to_dict()
         df = lipidsearch_df.assign(MainIon=['M+H', 'M+H', 'M+NH4'], TotalGrade='B')
         rows = [
             self._row(pc, LipidMolec='PC(15:0_18:1)+D7:(s)', FAKey='(15:0_18:1)+D7:(s)',
                       TotalGrade='A', MainIon='M+H', **{'intensity[s1]': 500.0}),
-            self._row(pc, TotalGrade='A', MainIon='M+HCOO', **{'intensity[s1]': 50.0}),
+            self._row(pc, TotalGrade='A', MainIon='M+HCOO', **self._signal(50.0)),
             self._row(pc, LipidMolec='PC(18:0_18:1)', FAKey='18:0_18:1',
-                      MainIon='M+HCOO', **{'intensity[s1]': 70.0}),
+                      MainIon='M+HCOO', **self._signal(70.0)),
             self._row(pe, LipidMolec='PE(16:0_18:1)', FAKey='16:0_18:1',
                       MainIon='M-H', **{'intensity[s1]': 80.0}),
         ]
@@ -789,6 +794,42 @@ class TestLipidSearchAdducts:
         # Not matched to an adduct, and both species now [M+HCOO]-: PC is
         # neither listed with an adduct nor as mixing adducts.
         assert "PC (" not in note
+
+    @pytest.fixture
+    def species_elsewhere(self, export):
+        """Most PC signal is [M+HCOO]-, though the PC standard is [M+H]+
+        (2026-12-30: a PI standard seen only as [M-H]- while 71% of its
+        species' signal was [M+NH4]+ dropped 24 of 30 PI species)."""
+        hcoo = export['MainIon'] == 'M+HCOO'
+        return export.assign(**{
+            col: export[col].where(~hcoo, 5000.0)
+            for col in [f'intensity[s{i}]' for i in range(1, 5)]
+        })
+
+    def test_class_follows_its_species_main_adduct(
+        self, species_elsewhere, simple_experiment_2x2,
+    ):
+        cleaned, note = self._clean(species_elsewhere, simple_experiment_2x2)
+        assert cleaned.loc['PC 16:0_18:1', 'MainIon'] == 'M+HCOO'
+        assert cleaned.loc['PC 18:0_18:1', 'MainIon'] == 'M+HCOO'  # kept
+        assert "PC (M+HCOO, its species' main adduct; its standard is M+H): 2 species" in note
+        assert "**PC:** most of the species signal is in another adduct" in note
+        assert "Choose the adduct per class" in note
+
+    def test_the_user_can_still_match_the_standard(
+        self, species_elsewhere, simple_experiment_2x2,
+    ):
+        cleaned, note = self._choose(species_elsewhere, simple_experiment_2x2, {'PC': 'M+H'})
+        assert cleaned.loc['PC 16:0_18:1', 'MainIon'] == 'M+H'
+        assert 'PC 18:0_18:1' not in cleaned.index
+        assert "PC (M+H, your choice): 1 species" in note
+        assert "**PC:**" not in note
+
+    def test_agreeing_classes_are_not_flagged(self, export, simple_experiment_2x2):
+        _, note = self._clean(export, simple_experiment_2x2)
+        assert "PC (M+H): 1 species" in note
+        assert "species' main adduct;" not in note
+        assert "**PC:**" not in note
 
     def test_no_standard_and_one_adduct_per_class(self, lipidsearch_df, simple_experiment_2x2):
         df = lipidsearch_df.assign(MainIon=['M+H', 'M+H', 'M+NH4'])
