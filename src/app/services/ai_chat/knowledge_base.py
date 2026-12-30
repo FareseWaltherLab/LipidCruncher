@@ -5,7 +5,7 @@ Provides a condensed reference about the application's capabilities,
 supported formats, terminology, and analysis features. Included in
 AI system prompts so the assistant can answer user questions accurately.
 
-Checked against main at 4bc434f (2026-12-25); see CLAUDE.md, "Keep the
+Checked against main at 51ba9f4 (2026-12-30); see CLAUDE.md, "Keep the
 AI's knowledge in step with main".
 """
 
@@ -38,7 +38,11 @@ several rows; LipidCruncher keeps **one** and never sums them (their signal scal
 class with its own internal standard in the export is quantified in the **standard's adduct**, \
 so species and standard ionise alike; its species seen only in other adducts are removed \
 unless the user keeps them (Module 1 > Configure Adducts, which also lets power users choose \
-the adduct per class). Other classes keep each species' best-graded row. The MainIon column \
+the adduct per class). A standard can be identified in a minor adduct, so when most of a \
+class's species signal (summed over samples) is in another adduct, the class is quantified \
+in that **main adduct** instead, keeping more of its species, and the Adducts note after \
+cleaning flags it: its normalization against that standard mixes ion types and is \
+approximate. Choosing the standard's adduct per class matches it anyway. Other classes keep each species' best-graded row. The MainIon column \
 stays in the processed data, and normalization warns when a class's chosen standard was \
 measured in another adduct than its species.
 2. **MS-DIAL** — exports from MS-DIAL software. Key columns: Metabolite name, Ontology, \

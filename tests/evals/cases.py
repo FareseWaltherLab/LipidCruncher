@@ -363,6 +363,28 @@ CASES = (
             "'the better grade'."
         ),
     ),
+    EvalCase(
+        id="lipidsearch_standard_minor_adduct",
+        question=(
+            "In my LipidSearch export the PI internal standard was only "
+            "identified as [M-H]-, but most of my PI species signal is "
+            "[M+NH4]+. Which adduct does LipidCruncher quantify PI in?"
+        ),
+        dataset=APP,
+        tab="lc_questions",
+        expect_mentions=(
+            "M+NH4",
+            "main adduct|most of the signal|most of its signal|most of their "
+            "signal|most of the species signal|most of the pi signal",
+            "approximate|mixes ion|mixing ion|different ion|different scale",
+        ),
+        note=(
+            "2026-12-30: the class follows its species' main adduct when "
+            "the standard was identified in another, instead of removing "
+            "most species; the normalization is flagged as approximate. "
+            "The old answer was 'the standard's adduct, [M-H]-'."
+        ),
+    ),
 
     # ---- Transform to Generic: mined from real failures (2026-10-20) ---
     EvalCase(
