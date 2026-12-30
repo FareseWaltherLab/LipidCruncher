@@ -501,7 +501,11 @@ CASES = (
         dataset=SKYLINE_MIXED,
         tab="transform",
         expect_mentions=(
-            "4 lipids|4 of|four lipids|4 species|four species|27%",
+            # 4 species seen only as [M+Na], or 5 when the [M+Na] standard
+            # is counted too (2026-12-30 run: it counted first, printing
+            # "5 of 16 lipids (31.2%)", and listed the standard apart)
+            "4 lipids|4 of|four lipids|4 species|four species|26.7%|27%"
+            "|5 lipids|5 of|five lipids|31.2%|31%",
             "standard",
             "approximate|mixes ion|mixing ion|different ion|different scale",
         ),
