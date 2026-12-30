@@ -550,36 +550,85 @@ def build_long_layout_context(layout) -> str:
         "lipid names first and then one column per sample.",
     ]
     if layout.repeated_pairs:
-        lipid, sample = layout.repeated_example
-        differ = (
-            ", ".join(f"`{c}`" for c in layout.repeated_differ)
-            if layout.repeated_differ else "none of the other columns"
-        )
-        parts.append(
-            f"\n**{layout.repeated_pairs} lipid–sample pairs have more than "
-            f"one row** (e.g. `{lipid}` in `{sample}`); between the repeated "
-            f"rows, {differ} "
-            f"{'differs' if len(layout.repeated_differ) == 1 else 'differ'}. "
-            "`pivot` refuses them. Why the lipid "
-            "repeats decides what to do:\n"
-            "- Another adduct, precursor, transition or polarity: the same "
-            "lipid on a different signal scale. Never sum or average them; "
-            "ask which rows to keep (for example one adduct).\n"
-            "- The same adduct at another retention time: separate peaks "
-            "sharing one name, usually isomers whose chains are not "
-            "resolved. Summing gives the total for that composition; keeping "
-            "one row per peak, named with its retention time, keeps the "
-            "isomers apart. Say this and ask which they want.\n"
-            "Never choose silently (`pivot_table` averages by default; "
-            "`aggfunc='first'` keeps whichever row comes first), and do not "
-            "ask about adducts when only the retention time differs. Once "
-            "the user has said, do it."
-        )
+        parts.append(_repeated_pairs_context(layout))
     parts.append(
         "\nWhen generating transformation code, use these assignments "
         "unless the user specifies otherwise."
     )
     return "\n".join(parts)
+
+
+def _names(columns) -> str:
+    return ", ".join(f"`{c}`" for c in columns)
+
+
+def _repeated_pairs_context(layout) -> str:
+    """What the model is told about a long file's repeated lipid–sample
+    pairs: why they repeat (another adduct, separate peaks, or both, as in
+    Wei's file of 2026-12-23), how to choose an adduct, and the checks to
+    make before dropping rows or pivoting."""
+    lipid, sample = layout.repeated_example
+    differ = _names(layout.repeated_differ) or "none of the other columns"
+    verb = "differs" if len(layout.repeated_differ) == 1 else "differ"
+    form = _names(layout.form_columns)
+    retention = _names(layout.peak_differ) or "the per-peak measurements"
+    peaks = (
+        "separate peaks sharing one name, usually isomers whose chains are "
+        "not resolved. Summing gives the total for that composition; keeping "
+        "one row per peak, named with its retention time, keeps the isomers "
+        "apart"
+    )
+    text = [
+        f"\n**{layout.repeated_pairs} lipid–sample pairs have more than one "
+        f"row** (e.g. `{lipid}` in `{sample}`); between the repeated rows, "
+        f"{differ} {verb}. `pivot` refuses them."
+    ]
+    if layout.form_columns and layout.peak_pairs:
+        text.append(
+            f"They repeat for **two reasons at once**. Rows differ in {form}: "
+            "another adduct, transition or polarity, the same lipid on a "
+            "different signal scale. And even within one value of those, "
+            f"{layout.peak_pairs} pairs still repeat, differing in "
+            f"{retention}: {peaks}. In your first reply explain both and "
+            "propose both steps: (1) which adduct to keep, by the rule below; "
+            "(2) sum each lipid's peaks, or keep one row per peak. Ask before "
+            "doing it."
+        )
+    elif layout.form_columns:
+        text.append(
+            f"Rows differ in {form}: another adduct, precursor, transition or "
+            "polarity, the same lipid on a different signal scale. Never sum "
+            "or average them; ask which to keep, by the rule below."
+        )
+    else:
+        text.append(
+            f"Only {retention} {'differs' if len(layout.peak_differ) == 1 else 'differ'} "
+            f"within an adduct: {peaks}. Say this and ask which they want; do "
+            "not ask about adducts."
+        )
+    text.append(
+        "\n**Choosing an adduct.** Use one adduct per lipid class: the one "
+        "carrying most of the class's signal, summed over its species and "
+        "samples. If the class has an internal standard (a deuterated or "
+        "labelled species, e.g. d5, d7, D7, (s)) measured in another adduct, "
+        "say so: normalizing the class against it mixes ion types, so its "
+        "concentrations are approximate. Keep the standard's own row even then "
+        "(normalization needs it), and never choose a standard's adduct "
+        "separately from its class's.\n"
+        "**Before dropping rows**, count the lipids the choice removes (those "
+        "never seen in the kept adduct). If that is more than 10% of the "
+        "lipids, say how many before applying it and offer the alternative: "
+        "each lipid's own main adduct, the same in every sample (more lipids "
+        "kept, but species of one class then come from different adducts).\n"
+        "**Before pivoting**, check that no lipid–sample pair is still on "
+        "more than one row (`df.duplicated([<lipid names>, <sample "
+        "names>]).sum()`). If some are, do not pivot: report how many, an "
+        "example and which columns differ between them, and ask.\n"
+        "Never choose silently (`pivot_table` averages by default; "
+        "`aggfunc='first'` keeps whichever row comes first). Once the user "
+        "has said, do it."
+    )
+    return "\n".join(text)
 
 
 def column_detection_system_prompt() -> str:

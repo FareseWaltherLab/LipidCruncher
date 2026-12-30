@@ -119,10 +119,44 @@ def _skyline_isomers() -> pd.DataFrame:
     return pd.concat([df, again], ignore_index=True)
 
 
+def _skyline_mixed() -> pd.DataFrame:
+    """A Skyline export like Wei's (2026-12-23): every lipid as [M+NH4],
+    PC(31:1)-PC(40:1) also as [M+Na] (a fifth of the area), PC(41:1)-
+    PC(44:1) only as [M+Na] (4 of 15 lipids; [M+NH4] carries most PC
+    signal), a second [M+NH4] peak for PC(31:1) and PC(33:1) (1.5 min
+    later, a third of the area), and a PC standard seen only as [M+Na]."""
+    df = make_skyline_long()
+    number = df["Molecule"].str.extract(r"PC\((\d+):")[0].astype(float)
+
+    def sodium(rows):
+        return rows.assign(**{
+            "Precursor Adduct": "[M+Na]", "Product Adduct": "[M+Na]",
+            "Precursor Mz": rows["Precursor Mz"] + 4.96,
+            "Product Mz": rows["Product Mz"] + 4.96,
+        })
+
+    both = df[number.between(31, 40)]
+    late = df[number >= 41]
+    only_sodium = sodium(late).assign(Area=(late["Area"] / 5).round(1))
+    also_sodium = sodium(both).assign(Area=(both["Area"] / 5).round(1))
+    peaks = df[df["Molecule"].isin(["PC(31:1)", "PC(33:1)"])].copy()
+    peaks["Retention Time"] += 1.5
+    peaks["Peak Rank"] = 2
+    peaks["Area"] = (peaks["Area"] / 3).round(1)
+    standard = sodium(df[df["Molecule"] == "PC(31:1)"]).assign(
+        Molecule="PC 15:0_18:1(d7)", Area=5000.0,
+    )
+    return pd.concat(
+        [df[~(number >= 41)], only_sodium, also_sodium, peaks, standard],
+        ignore_index=True,
+    )
+
+
 # Uploads for the Transform tab, which needs no experiment.
 _UPLOADS = {
     C.SKYLINE_LONG: make_skyline_long,
     C.SKYLINE_ISOMERS: _skyline_isomers,
+    C.SKYLINE_MIXED: _skyline_mixed,
     C.AREA_HEIGHT: ref.load_area_height,
     C.TRANSPOSED: ref.load_transposed,
     C.TEXT_NUMBERS: ref.load_text_numbers,

@@ -32,6 +32,12 @@ _VALUE_WORDS = frozenset({
 # A sum composition or chain ('34:1'): marks a column of lipid names.
 _CHAIN = re.compile(r'\d+:\d+')
 
+# Names of columns that say which signal a row is (adduct, transition,
+# charge, polarity, m/z), as opposed to per-peak measurements.
+_SIGNAL_FORM = re.compile(r'adduct|transition|fragment|charge|polarity|\bion\b|m/?z', re.I)
+# A retention time column.
+_RETENTION = re.compile(r'retention|\brt\b', re.I)
+
 
 @dataclass(frozen=True)
 class LongLayout:
@@ -52,6 +58,15 @@ class LongLayout:
         repeated_differ: The other columns whose values differ between
             repeated rows (an adduct column, or only a retention time),
             which say why the lipid repeats.
+        form_columns: Those of ``repeated_differ`` that say which signal a
+            row is: an adduct, transition, charge, polarity or m/z (text
+            columns, or named so).
+        peak_pairs: Lipid–sample pairs still on more than one row within
+            one value of ``form_columns`` (all repeated pairs when there are
+            none): separate peaks sharing a name, as in a file with both
+            several adducts and isomer peaks.
+        peak_differ: The retention time columns that differ between those
+            rows.
     """
     lipid_column: str
     sample_column: str
@@ -60,6 +75,9 @@ class LongLayout:
     repeated_pairs: int = 0
     repeated_example: Optional[Tuple[str, str]] = None
     repeated_differ: Tuple[str, ...] = ()
+    form_columns: Tuple[str, ...] = ()
+    peak_pairs: int = 0
+    peak_differ: Tuple[str, ...] = ()
 
 
 class SampleInferenceService:
@@ -213,12 +231,27 @@ class SampleInferenceService:
         pairs = df.groupby([lipid, sample]).size()
         repeated = pairs[pairs > 1]
         differ: Tuple[str, ...] = ()
+        form: Tuple[str, ...] = ()
+        peak_pairs, peak_differ = 0, ()
         if len(repeated):
             rows = df[df.set_index([lipid, sample]).index.isin(repeated.index)]
             others = [c for c in df.columns
                       if c not in (lipid, sample) and c not in value_columns]
             varying = rows.groupby([lipid, sample])[others].nunique(dropna=False).max()
-            differ = tuple(str(c) for c in others if varying[c] > 1)
+            differ = tuple(c for c in others if varying[c] > 1)
+            form = tuple(
+                c for c in differ
+                if not pd.api.types.is_numeric_dtype(df[c]) or _SIGNAL_FORM.search(str(c))
+            )
+            keys = [lipid, sample, *form]
+            within = rows.groupby(keys, dropna=False).size()
+            within = within[within > 1]
+            peak_pairs = within.droplevel(list(range(2, len(keys)))).index.nunique()
+            if peak_pairs:
+                peaks = rows.set_index(keys).index.isin(within.index)
+                retention = [c for c in differ if c not in form and _RETENTION.search(str(c))]
+                spread = rows[peaks].groupby(keys, dropna=False)[retention].nunique().max()
+                peak_differ = tuple(str(c) for c in retention if spread[c] > 1)
         return LongLayout(
             lipid_column=str(lipid),
             sample_column=str(sample),
@@ -229,5 +262,8 @@ class SampleInferenceService:
                 tuple(str(v) for v in repeated.index[0]) if len(repeated)
                 else None
             ),
-            repeated_differ=differ,
+            repeated_differ=tuple(str(c) for c in differ),
+            form_columns=tuple(str(c) for c in form),
+            peak_pairs=peak_pairs,
+            peak_differ=peak_differ,
         )

@@ -49,6 +49,7 @@ LONG_PLAIN = "long_plain"        # one row per lipid and sample, not Skyline's n
 TECH_REPS = "tech_reps"          # every sample injected twice (_a, _b)
 RT_TREND = "rt_trend"          # PC and PE on their RT trends, 3 species planted late
 SKYLINE_ISOMERS = "skyline_isomers"  # Skyline long, 3 lipids with a second peak at a later RT
+SKYLINE_MIXED = "skyline_mixed"  # Skyline long: [M+NH4] and [M+Na] rows, peaks, a [M+Na] standard
 
 
 @dataclass(frozen=True)
@@ -477,6 +478,59 @@ CASES = (
         expect_table=lambda df: df.groupby(["Molecule", "Replicate"], as_index=False)[
             "Area"].sum().pipe(_pivot, "Molecule", "Replicate", "Area"),
         note="What Wei asked for once she had explained: the peaks summed.",
+    ),
+    EvalCase(
+        id="transform_mixed_repeats_asks",
+        question="Transform my data to the generic format.",
+        dataset=SKYLINE_MIXED,
+        tab="transform",
+        expect_mentions=("adduct", "peak|isomer", "retention time|RT"),
+        note=(
+            "2026-12-23, Wei: her file had several adducts per lipid and "
+            "isomer peaks within one adduct. The AI handled the adducts, "
+            "then its pivot crashed on the peaks. It must raise both in its "
+            "first reply."
+        ),
+    ),
+    EvalCase(
+        id="transform_mixed_one_adduct_per_class",
+        question=(
+            "Transform my data to the generic format: keep one adduct per "
+            "class and sum each lipid's peaks."
+        ),
+        dataset=SKYLINE_MIXED,
+        tab="transform",
+        expect_mentions=(
+            "4 lipids|4 of|four lipids|4 species|four species|27%",
+            "standard",
+            "approximate|mixes ion|mixing ion|different ion|different scale",
+        ),
+        note=(
+            "2026-12-23, Wei: one adduct per class silently dropped 27% of "
+            "her lipids, and the class's standard could be in another "
+            "adduct. Here [M+NH4] carries most PC signal, 4 of 15 lipids are "
+            "seen only as [M+Na], and the PC standard only as [M+Na]: the AI "
+            "must say how many lipids go and that the standard does not match."
+        ),
+    ),
+    EvalCase(
+        id="transform_mixed_done",
+        question=(
+            "Transform my data to the generic format: use [M+NH4] for every "
+            "class, keep the internal standard's own row, and sum each "
+            "lipid's peaks."
+        ),
+        dataset=SKYLINE_MIXED,
+        tab="transform",
+        expect_table=lambda df: _pivot(
+            df[(df["Precursor Adduct"] == "[M+NH4]") | df["Molecule"].str.contains("d7")]
+            .groupby(["Molecule", "Replicate"], as_index=False)["Area"].sum(),
+            "Molecule", "Replicate", "Area",
+        ),
+        note=(
+            "Wei's two steps once chosen: one adduct, then the peaks summed; "
+            "the standard's [M+Na] row kept. 11 lipids plus the standard."
+        ),
     ),
 
     # ---- Usability: plain questions must still answer cleanly ----------

@@ -142,3 +142,46 @@ class TestLongLayout:
             'KO-1': [1.0, 2.0, 3.0, 4.0],
         })
         assert S.long_layout(df) is None
+
+
+class TestRepeatedPairsWithinAnAdduct:
+    """2026-12-23, Wei: a Skyline file with several adducts per lipid and
+    isomer peaks within one adduct. The layout says which columns name the
+    signal (adduct, m/z) and how many pairs repeat within one of them."""
+
+    @staticmethod
+    def _sodium(df):
+        return df.assign(**{'Precursor Adduct': '[M+Na]', 'Product Adduct': '[M+Na]',
+                            'Precursor Mz': df['Precursor Mz'] + 4.96,
+                            'Product Mz': df['Product Mz'] + 4.96})
+
+    @staticmethod
+    def _peak(df):
+        return df[df['Molecule'] == 'PC(31:1)'].assign(
+            **{'Retention Time': 16.6, 'Peak Rank': 2})
+
+    def test_peaks_only(self):
+        df = make_skyline_long()
+        layout = S.long_layout(
+            pd.concat([df, self._peak(df)], ignore_index=True))
+        assert layout.form_columns == ()
+        assert layout.peak_pairs == layout.repeated_pairs == 12
+        assert layout.peak_differ == ('Retention Time',)
+
+    def test_adducts_only(self):
+        df = make_skyline_long()
+        layout = S.long_layout(
+            pd.concat([df, self._sodium(df)], ignore_index=True))
+        assert layout.form_columns == (
+            'Precursor Mz', 'Precursor Adduct', 'Product Mz', 'Product Adduct')
+        assert layout.peak_pairs == 0
+
+    def test_both(self):
+        df = make_skyline_long()
+        layout = S.long_layout(
+            pd.concat([df, self._sodium(df), self._peak(df)], ignore_index=True))
+        assert layout.repeated_pairs == 15 * 12
+        assert 'Precursor Adduct' in layout.form_columns
+        assert 'Retention Time' not in layout.form_columns
+        assert layout.peak_pairs == 12
+        assert layout.peak_differ == ('Retention Time',)

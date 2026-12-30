@@ -191,7 +191,39 @@ class TestLongFormat:
         ).schema_context
         assert "between the repeated rows, `Retention Time`, `Peak Rank` differ" in context
         assert "separate peaks sharing one name" in context
-        assert "do not ask about adducts when only the retention time differs" in context
+        assert "Only `Retention Time` differs within an adduct" in context
+        assert "do not ask about adducts" in context
+
+    def test_adducts_and_peaks_at_once_are_both_raised(self):
+        """2026-12-23, Wei: her file had both several adducts per lipid and
+        isomer peaks within one adduct. The AI dealt with the adducts, then
+        its pivot crashed on the peaks; it should propose both steps first."""
+        df = make_skyline_long()
+        sodium = df.assign(**{'Precursor Adduct': '[M+Na]', 'Product Adduct': '[M+Na]',
+                              'Precursor Mz': df['Precursor Mz'] + 4.96,
+                              'Product Mz': df['Product Mz'] + 4.96})
+        peak = df.head(12).assign(**{'Retention Time': 16.2, 'Peak Rank': 2})
+        df = pd.concat([df, sodium, peak], ignore_index=True)
+        diagnostic = AIChatWorkflow.diagnose_format(df)
+        assert "for two reasons" in diagnostic.message
+        assert "12 pairs are separate peaks" in diagnostic.message
+        context = AIChatWorkflow.start_transform_session(df, diagnostic).schema_context
+        assert "**two reasons at once**" in context
+        assert "12 pairs still repeat, differing in `Retention Time`" in context
+        assert "propose both steps" in context
+        # The checks Wei's session lacked: before dropping lipids, before pivoting.
+        assert "more than 10% of the lipids, say how many" in context
+        assert "**Before pivoting**" in context
+        assert "internal standard" in context and "mixes ion types" in context
+
+    def test_adducts_only_are_not_called_peaks(self):
+        df = make_skyline_long()
+        df = pd.concat([df, df.assign(**{'Precursor Adduct': '[M+Na]'})], ignore_index=True)
+        diagnostic = AIChatWorkflow.diagnose_format(df)
+        assert "another adduct or transition (`Precursor Adduct` differ)" in diagnostic.message
+        assert "peaks" not in diagnostic.message
+        context = AIChatWorkflow.start_transform_session(df, diagnostic).schema_context
+        assert "two reasons" not in context
 
 
 class TestDiagnosticFollowsTheSidebar:

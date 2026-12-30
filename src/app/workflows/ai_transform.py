@@ -176,13 +176,31 @@ def _long_layout_message(layout: LongLayout) -> str:
     ]
     if layout.repeated_pairs:
         lipid, sample = layout.repeated_example
-        parts.append(
+        head = (
             f"\n⚠️ {layout.repeated_pairs:,} lipid–sample pairs have more than "
-            f"one row (e.g. `{lipid}` in `{sample}`): the same lipid measured "
-            "as another adduct or transition. Those rows are on different "
-            "signal scales, so I won't add or average them — tell me which "
-            "to keep."
+            f"one row (e.g. `{lipid}` in `{sample}`)"
         )
+        adducts = (
+            "the same lipid measured as another adduct or transition "
+            f"({', '.join(f'`{c}`' for c in layout.form_columns)} differ). "
+            "Those rows are on different signal scales, so I won't add or "
+            "average them"
+        )
+        peaks = (
+            "separate peaks at another retention time, usually isomers whose "
+            "chains are not resolved: I can sum each lipid's peaks or keep "
+            "them apart"
+        )
+        if layout.form_columns and layout.peak_pairs:
+            parts.append(
+                f"{head}, for two reasons: {adducts}; and even within one "
+                f"adduct, {layout.peak_pairs:,} pairs are {peaks}. Tell me "
+                "which adduct to keep, and what to do with the peaks."
+            )
+        elif layout.form_columns:
+            parts.append(f"{head}: {adducts} — tell me which to keep.")
+        else:
+            parts.append(f"{head}: {peaks} — tell me which.")
     parts.append("\nWould you like me to transform this data to Generic format?")
     return "\n".join(parts)
 
