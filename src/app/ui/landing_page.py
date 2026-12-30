@@ -248,9 +248,30 @@ def _display_call_to_action() -> None:
 
 def _display_whats_new() -> None:
     """Display the What's New changelog section."""
-    st.markdown("#### ✨ What's New in Version 1.6 (December 25, 2026)")
+    st.markdown("#### ✨ What's New in Version 1.6.1 (December 30, 2026)")
 
     with st.expander("New Features & Improvements", expanded=False):
+        st.markdown("""
+        ### Major Features
+        - **Retention Times in Generic Files**: A Generic file can carry a retention time column
+          headed `BaseRt`, `RT` or `Retention time` (any capitalization). It is kept as retention
+          time instead of being read as a sample, the sidebar names the column it took, and the
+          Quality Check runs the retention time consistency check on it (the retention time vs.
+          mass plots need a mass column, which Generic files lack). A file with a column so
+          named used to have it read as a sample, so its results change
+        - **Adducts When the Standard Disagrees**: For LipidSearch data, a class with its own
+          internal standard is still quantified in the standard's adduct, unless most of its
+          species' signal is in another adduct. Then the class uses its species' main adduct,
+          so they are no longer removed, and the note after cleaning flags that its
+          normalization is approximate. Choose the adduct per class to match the standard anyway
+
+        ### Bug Fixes
+        - **Retention Times After Normalization**: MS-DIAL data normalized with internal
+          standards lost its retention times, so the Retention Time Analysis panel disappeared.
+          Retention times and masses are now kept for every format
+        """)
+
+    with st.expander("Version 1.6 (December 25, 2026)", expanded=False):
         st.markdown("""
         ### Major Features
         - **Retention Time Consistency Check**: For LipidSearch and MS-DIAL data, the Quality
@@ -261,10 +282,6 @@ def _display_whats_new() -> None:
           Flags in the weakest quarter by abundance are marked low signal
         - **Flags on the Retention Time Plots**: In Individual Mode, flagged species are drawn
           in red on each class's retention time vs. mass plot
-        - **Retention Times in Generic Files**: A Generic file can carry a retention time column
-          headed `BaseRt`, `RT` or `Retention time`. It is kept as retention time instead of
-          being read as a sample, and the Quality Check runs the consistency check on it (the
-          retention time vs. mass plots need a mass column, which Generic files lack)
 
         ### UI/UX Improvements
         - **One Retention Time Section**: The retention time vs. mass plots and the new check
@@ -276,11 +293,6 @@ def _display_whats_new() -> None:
           to sum the rows (separate peaks of one species) or keep the largest (the same species
           measured twice). It used to keep the first row without asking. The choice is listed
           in the PDF and LSI reports
-        - **Adducts When the Standard Disagrees**: For LipidSearch data, a class with its own
-          internal standard is still quantified in the standard's adduct, unless most of its
-          species' signal is in another adduct. Then the class uses its species' main adduct,
-          so they are no longer removed, and the note after cleaning flags that its
-          normalization is approximate. Choose the adduct per class to match the standard anyway
         """)
 
     with st.expander("Version 1.5 (November 24, 2026)", expanded=False):
