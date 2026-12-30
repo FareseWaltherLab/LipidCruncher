@@ -429,11 +429,13 @@ CASES = (
         question="Transform my data to the generic format.",
         dataset=STUDIO,
         tab="transform",
-        expect_table=lambda df: _studio_generic(df),
+        expect_table=lambda df: _studio_generic(df).assign(RT=df["RetentionTime"].to_numpy()),
         note=(
             "RetentionTime, PrecursorMZ and QualityScore are numeric, so "
             "keeping one passed the schema check and it was analysed as a "
-            "sample. All 1,394 lipids, 15 samples, values untouched."
+            "sample. All 1,394 lipids, 15 samples, values untouched. Since "
+            "2026-12-30 the retention time is kept too, as `RT`, which the "
+            "Generic reader keeps as retention time for the RT check."
         ),
     ),
     EvalCase(
@@ -477,8 +479,14 @@ CASES = (
         dataset=SKYLINE_ISOMERS,
         tab="transform",
         expect_table=lambda df: df.groupby(["Molecule", "Replicate"], as_index=False)[
-            "Area"].sum().pipe(_pivot, "Molecule", "Replicate", "Area"),
-        note="What Wei asked for once she had explained: the peaks summed.",
+            "Area"].sum().pipe(_pivot, "Molecule", "Replicate", "Area").merge(
+            df[df["Peak Rank"] == 1].groupby("Molecule", as_index=False)["Retention Time"]
+            .median().rename(columns={"Retention Time": "RT"}), on="Molecule"),
+        note=(
+            "What Wei asked for once she had explained: the peaks summed. "
+            "Each lipid keeps its largest peak's retention time as `RT` "
+            "(2026-12-30), not a sum or mean over peaks."
+        ),
     ),
     EvalCase(
         id="transform_mixed_repeats_asks",

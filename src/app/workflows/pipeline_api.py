@@ -1123,7 +1123,8 @@ class PipelineAPI:
             raise ValueError(
                 "This dataset has no retention times (a BaseRt column), so "
                 "the retention time check cannot run. LipidSearch and "
-                "MS-DIAL data from the main pipeline carry them; for an "
+                "MS-DIAL data from the main pipeline carry them, and Generic "
+                "data uploaded with a retention time column; for an "
                 "upload, rename its retention time column to BaseRt and pass "
                 "the frame to lc.with_dataframe(...)."
             )

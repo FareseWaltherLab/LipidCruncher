@@ -453,7 +453,8 @@ def score_transform(case, df: pd.DataFrame, transformation: Any) -> List[str]:
     sample columns are fine), and that the main app reads the result as it
     reads the expected table. A blank counts as 0, as the main app reads it.
     A ``ClassKey`` column in the expected table is the classes the main app
-    must read; without one, a class column is optional."""
+    must read; without one, a class column is optional. Likewise an ``RT``
+    column is the retention times it must read."""
     if case.expect_table is None:
         return []
     if transformation is None or not transformation.success:
@@ -461,7 +462,7 @@ def score_transform(case, df: pd.DataFrame, transformation: Any) -> List[str]:
     expected = case.expect_table(df)
     result = transformation.result_df
     names = result.iloc[:, 0].astype(str)
-    expected_samples = [c for c in expected.columns[1:] if c != "ClassKey"]
+    expected_samples = [c for c in expected.columns[1:] if c not in ("ClassKey", "RT")]
     # A lipid with no value in the samples asked for may be left out: the
     # main app drops it on reading either way.
     empty = ~_as_numbers(expected[expected_samples]).any(axis=1)
@@ -489,7 +490,7 @@ def score_transform(case, df: pd.DataFrame, transformation: Any) -> List[str]:
         by_name = {str(c): c for c in expected_samples}
         expected_samples = [by_name[str(c)] for c in samples]
         expected = expected[[expected.columns[0], *expected_samples,
-                             *(["ClassKey"] if "ClassKey" in expected else [])]]
+                             *(c for c in ("ClassKey", "RT") if c in expected)]]
     got = _as_numbers(result[samples].set_index(names.values).loc[want.values])
     differ = ~np.isclose(
         got, _as_numbers(expected[expected_samples]), rtol=1e-9,
@@ -552,6 +553,12 @@ def _score_generic_read(expected: pd.DataFrame, result: pd.DataFrame) -> List[st
         return ["the main app reads other values from the result"]
     if "ClassKey" in expected.columns and not got["ClassKey"].equals(want["ClassKey"]):
         return ["the main app reads other lipid classes from the result"]
+    if "BaseRt" in want.columns:
+        if "BaseRt" not in got.columns:
+            return ["the main app reads no retention times from the result"]
+        if not np.allclose(got["BaseRt"].to_numpy(float), want["BaseRt"].to_numpy(float),
+                           atol=1e-6, equal_nan=True):
+            return ["the main app reads other retention times from the result"]
     return []
 
 

@@ -177,7 +177,7 @@ flagged species in red), `.data` (one row per species with a retention time: `Li
 `Flagged`, `LowSignal`) and `.raw.groups` (per class: the trend fitted, its `Spread`, or why \
 it was not modelled). Flagged = more than `threshold` robust SD **and** at least \
 `min_deviation` minutes off, the page's defaults. Needs a `BaseRt` column (LipidSearch and \
-MS-DIAL data from the main pipeline). Use it for any "which species elute at an odd time / \
+MS-DIAL data from the main pipeline, and Generic data uploaded with a retention time column). Use it for any "which species elute at an odd time / \
 look misidentified by retention time" question. A flag is a reason to review, not proof; \
 species with the same carbons and double bonds get the same prediction, and a low-signal \
 flag may come from an imprecise faint peak.
@@ -413,12 +413,20 @@ so it can be analyzed by the application.
 </examples>
 
 ## Important
-- The Generic format is simple: column 1 = lipid names, columns 2+ = sample intensities.
+- The Generic format is simple: column 1 = lipid names, columns 2+ = sample intensities, \
+plus optionally one retention time column named `RT` (minutes), which LipidCruncher keeps as \
+retention time, not as a sample, and uses for the Quality Check's retention time check.
 - Column names do NOT need to be renamed — LipidCruncher renames them automatically.
 - Lipid names do NOT need to follow LIPID MAPS notation — LipidCruncher standardizes them automatically.
 - ClassKey does NOT need to be created — LipidCruncher extracts it from lipid names automatically.
-- The main job is to REMOVE extra columns (metadata, scores, masses, retention times, etc.) \
+- The main job is to REMOVE extra columns (metadata, scores, masses, etc.) \
 and ensure the structure is: lipid names in column 1, numeric intensities in the remaining columns.
+- **Keep the retention time** if the data has one: put it in a column named exactly `RT`, one \
+value per lipid, unless the user asks to drop it. In long data a lipid has a retention time on \
+every row: give it the median over samples of the retention time of its largest row in each \
+sample, among the rows kept (after choosing an adduct; for summed peaks, the largest peak's), \
+e.g. `kept.loc[kept.groupby([lipid, sample])[value].idxmax()].groupby(lipid)[rt].median()`. \
+Never sum or average retention times across peaks.
 - If the data is in long/melted format, pivot it to wide format.
 - Convert intensity values to numeric with `pd.to_numeric(..., errors='coerce')` **at the very start of `transform(df)`, before any filtering, copying, or arithmetic**. Otherwise downstream `.copy()` snapshots inherit string dtypes from the raw CSV and `df['intensity[s1]'] / standard_intensity` raises `TypeError: unsupported operand type(s) for /: 'str' and 'float'`. Pattern to use:
 ```python

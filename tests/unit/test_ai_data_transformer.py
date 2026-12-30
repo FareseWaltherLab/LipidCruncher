@@ -549,6 +549,14 @@ class TestOnlyConfirmedSamples:
         assert "Not among the user's confirmed sample columns: 'RetentionTime'" in (
             result.validation_errors[0])
 
+    def test_the_retention_time_as_rt_passes(self, studio_df):
+        """The Generic reader keeps an `RT` column as retention time (main,
+        2026-12-30), so it is not a sample: kept, not refused or counted."""
+        result = self._run(studio_df, "result_df['RT'] = df['RetentionTime']\n")
+        assert result.success is True, result.validation_errors
+        assert 'RT' not in result.report.sample_columns
+        assert len(result.report.sample_columns) == len(_SAMPLES)
+
     def test_metadata_under_an_innocent_name_is_refused(self, studio_df):
         """The name rule cannot see this; the values give it away."""
         result = self._run(studio_df, "result_df['S16'] = df['PrecursorMZ']\n")

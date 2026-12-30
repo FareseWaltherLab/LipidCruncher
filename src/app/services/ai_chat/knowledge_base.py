@@ -5,7 +5,7 @@ Provides a condensed reference about the application's capabilities,
 supported formats, terminology, and analysis features. Included in
 AI system prompts so the assistant can answer user questions accurately.
 
-Checked against main at 51ba9f4 (2026-12-30); see CLAUDE.md, "Keep the
+Checked against main at d88111d (2026-12-30); see CLAUDE.md, "Keep the
 AI's knowledge in step with main".
 """
 
@@ -48,7 +48,12 @@ measured in another adduct than its species.
 2. **MS-DIAL** — exports from MS-DIAL software. Key columns: Metabolite name, Ontology, \
 Total score, plus sample columns.
 3. **Generic** — the simplest format. Column 1 = lipid names, columns 2+ = sample intensities. \
-No extra columns. Column names can be anything.
+Column names can be anything. Two optional extras: a lipid class column in position 2, and a \
+retention time column (minutes) headed `BaseRt`, `RT` or `Retention time` (any case) anywhere \
+after the names, which is kept as retention time instead of read as a sample and enables the \
+retention time check; the sidebar says which column it took. When repeated rows of a name are \
+summed, the lipid keeps its largest row's retention time. Any other extra column is read as a \
+sample. (Before 2026-12-30 a retention time column was read as a sample too.)
 4. **Metabolomics Workbench** — tab-delimited files with START/END markers from the \
 Metabolomics Workbench repository.
 
@@ -132,7 +137,8 @@ default)**, Permissive (≥40), No filtering; the score is identification confid
 so it is measurement noise, not biology; low-abundance lipids run higher. Default threshold \
 **30%** (a common rule of thumb); removing high-CoV lipids is optional (default No), and \
 "Keep despite high CoV" exempts chosen lipids.
-- **Retention time check** (Quality Check, LipidSearch/MS-DIAL only): within each class, \
+- **Retention time check** (Quality Check; LipidSearch, MS-DIAL, and Generic files with a \
+retention time column): within each class, \
 retention time rises with carbons and falls with double bonds; the check fits that trend per \
 class (ether O-/P-, hydroxylated and oxidized species get their own) and flags species far \
 from it, which may be misidentified. Each species is judged against its class's trend fitted \
@@ -171,9 +177,10 @@ abundance or response.
 - **Box plots** — concentration distributions per sample, and the percentage of missing \
 values per sample
 - **BQC assessment** — coefficient of variation across batch quality control samples
-- **Retention Time Analysis** (LipidSearch/MS-DIAL only) — retention time vs. calculated \
-mass per class or for chosen classes, then the consistency check that flags species off \
-their class's trend (flagged species are red on the per-class plots in Individual Mode)
+- **Retention Time Analysis** — retention time vs. calculated mass per class or for chosen \
+classes (LipidSearch/MS-DIAL only: Generic files have no mass), then the consistency check that \
+flags species off their class's trend (also for Generic files with a retention time column; \
+flagged species are red on the per-class plots in Individual Mode)
 - **Pairwise correlation** — Pearson correlation heatmaps between replicates
 - **PCA** — principal component analysis colored by condition, with confidence ellipses
 

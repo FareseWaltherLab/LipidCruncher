@@ -18,12 +18,14 @@ def get_transform_examples() -> str:
 User: "My data has columns: lipid_name, lipid_class, mass, rt, sample_1, sample_2, sample_3. Transform it."
 ```python
 def transform(df):
-    # Keep lipid names (col 1) + sample intensities only.
-    # Drop metadata (mass, rt, lipid_class).
+    # Keep lipid names (col 1), sample intensities, and the retention
+    # time as `RT` (read as retention time, not a sample).
+    # Drop other metadata (mass, lipid_class).
     result = pd.DataFrame()
     result['lipid_name'] = df['lipid_name']
     for col in ['sample_1', 'sample_2', 'sample_3']:
         result[col] = pd.to_numeric(df[col], errors='coerce')
+    result['RT'] = pd.to_numeric(df['rt'], errors='coerce')
     return result
 
 result_df = transform(df)
@@ -131,6 +133,7 @@ def transform(df):
     sample_cols = [c for c in df.columns if '_rep' in c]
     for col in sample_cols:
         result[col] = pd.to_numeric(df[col], errors='coerce')
+    result['RT'] = pd.to_numeric(df['RT'], errors='coerce')
     return result
 
 result_df = transform(df)
@@ -453,6 +456,7 @@ MeanArea columns plus metadata like LipidMolec, ClassKey, CalcMass, BaseRt, Tota
 (2) MS-DIAL — identified by Metabolite name column plus signature columns like \
 Alignment ID, Average Rt(min), Total score, Ontology, \
 (3) Generic — simplest format: lipid names in column 1, numeric intensities in columns 2+, \
+and optionally a retention time column headed BaseRt, RT or Retention time, \
 (4) Metabolomics Workbench — tab-delimited with MS_METABOLITE_DATA_START/END markers. \
 You choose the format in the sidebar; LipidCruncher warns if the file looks like a \
 different one."
@@ -462,9 +466,9 @@ User: "What quality checks does LipidCruncher perform?"
 Answer: "Module 2 includes 5 quality checks: (1) Box plots showing concentration \
 distributions per sample, (2) BQC assessment — calculates coefficient of variation \
 for each lipid across BQC replicate samples to assess measurement precision, \
-(3) Retention time analysis (LipidSearch and MS-DIAL only) — retention time vs. mass \
-plots, and a check that flags species off their class's retention time trend as possible \
-misidentifications, \
+(3) Retention time analysis — retention time vs. mass plots (LipidSearch and MS-DIAL), \
+and a check that flags species off their class's retention time trend as possible \
+misidentifications (LipidSearch, MS-DIAL, and Generic files with a retention time column), \
 (4) Pairwise Pearson correlation heatmaps between replicates, and \
 (5) PCA — 2-component principal component analysis with z-score standardization, \
 colored by condition, with confidence ellipses."

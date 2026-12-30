@@ -14,6 +14,7 @@ import pandas as pd
 from ...models.chat import AIConfig, SandboxConfig
 from ..data_standardization import DataStandardizationService
 from ..format_detection import looks_like_metadata_name
+from ..standardization.generic import find_rt_column
 from .ai_client import AIClientService
 from .codebase_tools import TOOL_DEFINITIONS, execute_tool
 from .output_checks import check_values_stay_with_their_lipid, source_name_column
@@ -559,7 +560,11 @@ class DataTransformerService:
 
     @staticmethod
     def _sample_columns(df: pd.DataFrame) -> List:
-        """The columns the Generic reader will treat as samples."""
+        """The columns the Generic reader will treat as samples: not a
+        retention time column (``find_rt_column``), which it keeps apart."""
+        rt = find_rt_column(df)
+        if rt is not None:
+            df = df.iloc[:, [i for i in range(len(df.columns)) if i != rt]]
         has_classkey = (
             len(df.columns) > 2
             and DataStandardizationService._is_classkey_column(df, 1)

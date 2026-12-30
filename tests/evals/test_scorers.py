@@ -417,10 +417,26 @@ class TestTransform:
     def test_renamed_columns_and_a_classkey_column_pass(self, studio):
         t = self._run(
             "result_df = df[['feature', 'LipidClass'] + _SAMPLES].rename("
-            "columns={'LipidClass': 'ClassKey', 'KO-1': 'S1'})\n",
+            "columns={'LipidClass': 'ClassKey', 'KO-1': 'S1'})"
+            ".assign(RT=df['RetentionTime'])\n",
             studio,
         )
         assert score_transform(PLAIN, studio, t) == []
+
+    def test_the_retention_time_must_be_kept(self, studio):
+        """Since 2026-12-30 the Generic reader keeps an `RT` column as
+        retention time, so transform_plain expects it."""
+        t = self._run("result_df = df[['feature'] + _SAMPLES]\n", studio)
+        assert score_transform(PLAIN, studio, t) == [
+            "the main app reads no retention times from the result"
+        ]
+        t = self._run(
+            "result_df = df[['feature'] + _SAMPLES].assign(RT=df['RetentionTime'] + 1)\n",
+            studio,
+        )
+        assert score_transform(PLAIN, studio, t) == [
+            "the main app reads other retention times from the result"
+        ]
 
     def test_greater_than_for_at_least_is_caught(self, studio):
         t = self._run(
@@ -480,6 +496,17 @@ _TRANSFORM_ANSWERS = [
      "w = d.pivot(index='Molecule', columns='Replicate', values='Area')\n"
      "w.columns = list(w.columns[3:]) + list(w.columns[:3])\n"
      "result_df = w.reset_index()", False),
+    ("transform_isomer_peaks_summed",  # each lipid's largest peak's RT
+     "s = df.groupby(['Molecule', 'Replicate'], as_index=False)['Area'].sum()\n"
+     "w = s.pivot(index='Molecule', columns='Replicate', values='Area').reset_index()\n"
+     "top = df.loc[df.groupby(['Molecule', 'Replicate'])['Area'].idxmax()]\n"
+     "rt = top.groupby('Molecule')['Retention Time'].median().rename('RT')\n"
+     "result_df = w.merge(rt, left_on='Molecule', right_index=True)", True),
+    ("transform_isomer_peaks_summed",  # the peaks' mean retention time
+     "s = df.groupby(['Molecule', 'Replicate'], as_index=False)['Area'].sum()\n"
+     "w = s.pivot(index='Molecule', columns='Replicate', values='Area').reset_index()\n"
+     "rt = df.groupby('Molecule')['Retention Time'].mean().rename('RT')\n"
+     "result_df = w.merge(rt, left_on='Molecule', right_index=True)", False),
     ("transform_average_injections",  # the first injection only
      "result_df = df[['Lipid'] + [c for c in df.columns if c.endswith('_a')]]", False),
 ]
@@ -566,10 +593,14 @@ def test_the_expected_generic_table_reads_in_the_main_app(case):
     expected = case.expect_table(df)
     read = generic_read(expected)
     assert not isinstance(read, str), read
-    samples = [c for c in expected.columns[1:] if c != "ClassKey"]
+    samples = [c for c in expected.columns[1:] if c not in ("ClassKey", "RT")]
     has_values = expected[samples].apply(pd.to_numeric).fillna(0).ne(0).any(axis=1)
     assert len(read) == has_values.sum() > 0
     assert sum(c.startswith("intensity[") for c in read.columns) == len(samples)
+    # An expected retention time is read as one, for every lipid.
+    assert ("BaseRt" in read.columns) == ("RT" in expected.columns)
+    if "RT" in expected.columns:
+        assert read["BaseRt"].notna().all()
 
 
 def test_a_miscolored_direction_chart_fails_usability():
