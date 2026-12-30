@@ -1009,9 +1009,26 @@ def column_mapping_generic_app():
     cleaned_df = make_cleaned_dataframe(n_lipids=10, n_samples=4)
     at.session_state['_test_df'] = cleaned_df
     at.session_state['_test_data_format'] = 'Generic Format'
+    # The column names the standardization service gives the mapping.
     at.session_state['column_mapping'] = pd.DataFrame({
-        'Original': ['LipidMolec', 'col1', 'col2', 'col3', 'col4'],
-        'Standardized': ['LipidMolec', 'intensity[s1]', 'intensity[s2]', 'intensity[s3]', 'intensity[s4]'],
+        'original_name': ['LipidMolec', 'col1', 'col2', 'col3', 'col4'],
+        'standardized_name': ['LipidMolec', 'intensity[s1]', 'intensity[s2]', 'intensity[s3]', 'intensity[s4]'],
+    })
+    return at.run()
+
+
+@pytest.fixture
+def column_mapping_generic_rt_app():
+    """Column mapping: Generic format whose upload had a retention time column."""
+    import pandas as pd
+
+    at = AppTest.from_function(column_mapping_script, default_timeout=DEFAULT_TIMEOUT)
+    at.session_state['_test_df'] = make_cleaned_dataframe(n_lipids=10, n_samples=4)
+    at.session_state['_test_data_format'] = 'Generic Format'
+    at.session_state['column_mapping'] = pd.DataFrame({
+        'original_name': ['LipidMolec', 'col1', 'col2', 'col3', 'col4', 'RT'],
+        'standardized_name': ['LipidMolec', 'intensity[s1]', 'intensity[s2]', 'intensity[s3]',
+                              'intensity[s4]', 'BaseRt'],
     })
     return at.run()
 

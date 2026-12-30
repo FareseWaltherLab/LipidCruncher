@@ -11,7 +11,9 @@ from typing import Optional, Tuple
 import streamlit as st
 import pandas as pd
 
-from app.constants import FORMAT_METABOLOMICS_WORKBENCH, FORMAT_MSDIAL, resolve_format_enum
+from app.constants import (
+    FORMAT_GENERIC, FORMAT_METABOLOMICS_WORKBENCH, FORMAT_MSDIAL, resolve_format_enum,
+)
 from app.services.data_standardization import DataStandardizationService
 from app.services.format_detection import DataFormat, FormatDetectionService
 from app.services.lipidsearch_alignment import has_grouped_per_file_columns
@@ -172,6 +174,17 @@ def display_column_mapping(df: pd.DataFrame, data_format: str) -> Tuple[bool, Op
         mapping_df.reset_index(drop=True),
         width='stretch'
     )
+
+    # Generic: say which column was taken as retention time, since without
+    # this rule it would have been read as a sample.
+    if data_format == FORMAT_GENERIC:
+        rt = mapping_df.loc[mapping_df['standardized_name'] == 'BaseRt', 'original_name']
+        if not rt.empty:
+            st.sidebar.info(
+                f"Column `{rt.iloc[0]}` is read as retention time, not as a "
+                "sample. Quality Check offers the retention time consistency "
+                "check."
+            )
 
     # MS-DIAL: Optional override for sample column detection
     if data_format == FORMAT_MSDIAL:

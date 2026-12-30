@@ -821,6 +821,24 @@ class TestRunWorkflowInternalStandardMethod:
         assert result.normalized_df is not None
         assert 'Internal standards' in result.method_applied
 
+    @pytest.mark.parametrize('data_format', [DataFormat.MSDIAL, DataFormat.GENERIC])
+    def test_run_is_keeps_retention_time(
+        self, lipidsearch_df, simple_experiment_2x2, internal_standard_config,
+        basic_intsta_df, data_format,
+    ):
+        """Regression: only LipidSearch kept BaseRt and CalcMass through
+        internal standard normalization, so MS-DIAL (and Generic files with
+        a retention time column) lost the retention time section."""
+        config = NormalizationWorkflowConfig(
+            experiment=simple_experiment_2x2,
+            normalization=internal_standard_config,
+            data_format=data_format,
+        )
+        result = NormalizationWorkflow.run(lipidsearch_df, config, basic_intsta_df)
+        rt = result.normalized_df.set_index('LipidMolec')['BaseRt']
+        assert rt.to_dict() == dict(zip(lipidsearch_df['LipidMolec'], lipidsearch_df['BaseRt']))
+        assert 'CalcMass' in result.normalized_df.columns
+
     def test_run_is_removes_standards(self, basic_df, simple_experiment_2x2, internal_standard_config, basic_intsta_df):
         """Test that standards are removed from result."""
         config = NormalizationWorkflowConfig(

@@ -684,6 +684,14 @@ class TestColumnMapping:
         text_values = [t.value for t in at.text]
         assert any("mapping_success:True" in v for v in text_values)
 
+    def test_generic_names_its_retention_time_column(
+        self, column_mapping_generic_rt_app, column_mapping_generic_app,
+    ):
+        """The sidebar says which column was taken as retention time."""
+        notes = [i.value for i in column_mapping_generic_rt_app.sidebar.info]
+        assert any("`RT` is read as retention time" in n for n in notes)
+        assert not any("retention time" in i.value for i in column_mapping_generic_app.sidebar.info)
+
     def test_msdial_override_expander_accessible(self, column_mapping_msdial_app):
         """MS-DIAL format shows override multiselect."""
         at = column_mapping_msdial_app

@@ -374,6 +374,32 @@ class TestCheckRetentionTimeAvailability:
 # Correlation Tests
 # =============================================================================
 
+class TestGenericRetentionTime:
+    """Generic data with a retention time column gets the consistency check
+    (has_rt) but not the mass plots (available), as it has no CalcMass."""
+
+    def test_with_retention_time(self, basic_conc_df):
+        df = basic_conc_df.assign(BaseRt=np.linspace(5, 15, len(basic_conc_df)))
+        result = QualityCheckWorkflow.check_retention_time_availability(
+            df, QualityCheckConfig(format_type=DataFormat.GENERIC)
+        )
+        assert result.has_rt is True
+        assert result.available is False
+
+    def test_without(self, basic_conc_df):
+        result = QualityCheckWorkflow.check_retention_time_availability(
+            basic_conc_df, QualityCheckConfig(format_type=DataFormat.GENERIC)
+        )
+        assert result.has_rt is False
+
+    def test_workbench_is_not_checked(self, basic_conc_df):
+        df = basic_conc_df.assign(BaseRt=1.0)
+        result = QualityCheckWorkflow.check_retention_time_availability(
+            df, QualityCheckConfig(format_type=DataFormat.METABOLOMICS_WORKBENCH)
+        )
+        assert result.has_rt is False
+
+
 class TestRetentionTimeModel:
     def _df(self):
         rows = [(f'PC {c}:{d}', 'PC', 0.6 * c - 0.9 * d) for c in range(30, 42, 2) for d in range(5)]

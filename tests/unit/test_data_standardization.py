@@ -1720,3 +1720,52 @@ class TestApplyMSDIALSampleOverride:
             df, mapping, manual, features
         )
         assert len(result.standardized_df) == len(df)
+
+
+class TestGenericRetentionTime:
+    """A Generic column headed as retention time is kept as BaseRt, not read
+    as a sample (before 2026-12-30 it became a phantom sample of RT values,
+    and the RT check never ran on Generic data)."""
+
+    @staticmethod
+    def _df(rt_header='RT', rt_position=2):
+        df = make_generic_df(n_samples=3, with_classkey=True)
+        df.insert(rt_position, rt_header, [5.1, 7.2, 12.4])
+        return df
+
+    @pytest.mark.parametrize('header', ['BaseRt', 'RT', 'rt', ' Retention Time '])
+    def test_header_is_read_as_retention_time(self, header):
+        result = DataStandardizationService._process_generic(self._df(header))
+        sdf = result.standardized_df
+        assert sdf['BaseRt'].tolist() == [5.1, 7.2, 12.4]
+        assert result.n_intensity_cols == 3
+        assert [c for c in sdf.columns if c.startswith('intensity[')] == [
+            'intensity[s1]', 'intensity[s2]', 'intensity[s3]']
+        assert sdf['intensity[s1]'].tolist() == [1000.0, 2000.0, 3000.0]
+
+    def test_mapping_names_the_column(self):
+        result = DataStandardizationService._process_generic(self._df('Retention time'))
+        mapping = dict(zip(result.column_mapping['standardized_name'],
+                           result.column_mapping['original_name']))
+        assert mapping['BaseRt'] == 'Retention time'
+        assert len(result.column_mapping) == len(result.standardized_df.columns)
+
+    def test_before_the_class_column_the_class_is_still_found(self):
+        result = DataStandardizationService._process_generic(self._df(rt_position=1))
+        sdf = result.standardized_df
+        assert result.n_intensity_cols == 3
+        assert sdf['ClassKey'].tolist() == ['PC', 'PE', 'TG']
+
+    def test_last_column(self):
+        df = make_generic_df(n_samples=3)
+        df['RT'] = [5.1, 7.2, 12.4]
+        result = DataStandardizationService._process_generic(df)
+        assert result.n_intensity_cols == 3
+        assert result.standardized_df['BaseRt'].tolist() == [5.1, 7.2, 12.4]
+
+    def test_other_headers_stay_samples(self):
+        df = make_generic_df(n_samples=3)
+        df['RT_min'] = [5.1, 7.2, 12.4]
+        result = DataStandardizationService._process_generic(df)
+        assert result.n_intensity_cols == 4
+        assert 'BaseRt' not in result.standardized_df.columns

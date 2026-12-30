@@ -1852,6 +1852,39 @@ class TestGenericRepeatedNames:
             df, simple_experiment_2x2, DataFormat.LIPIDSEARCH) == []
 
 
+class TestGenericRetentionTimeCleaning:
+    """A Generic upload's retention time column (BaseRt) survives cleaning,
+    and repeated names combine without letting it split them."""
+
+    @staticmethod
+    def _df():
+        return pd.DataFrame({
+            'LipidMolec': ['PC 34:1', 'PC 34:1', 'PE 36:2', 'PE 36:2'],
+            'ClassKey': ['PC', 'PC', 'PE', 'PE'],
+            'intensity[s1]': [100, 400, 800, 800],
+            'intensity[s2]': [110, 380, 790, 790],
+            'intensity[s3]': [90, 410, 600, 600],
+            'intensity[s4]': [95, 390, 610, 610],
+            'BaseRt': [10.0, 11.5, 13.0, 13.1],
+        })
+
+    def test_kept(self, simple_experiment_2x2):
+        cleaned, _ = GenericCleaner.clean(self._df().iloc[[0, 2]], simple_experiment_2x2)
+        assert cleaned['BaseRt'].tolist() == [10.0, 13.0]
+
+    def test_rows_differing_only_in_it_are_duplicates(self, simple_experiment_2x2):
+        assert GenericCleaner.repeated_names(self._df(), simple_experiment_2x2) == ['PC 34:1']
+
+    def test_a_summed_name_keeps_its_largest_rows_retention_time(self, simple_experiment_2x2):
+        from app.services.data_cleaning.generic import REPEATS_SUM
+        cleaned, _ = GenericCleaner.clean(self._df(), simple_experiment_2x2, REPEATS_SUM)
+        pc = cleaned.set_index('LipidMolec').loc['PC 34:1']
+        assert pc['intensity[s1]'] == 500
+        assert pc['BaseRt'] == 11.5
+        assert cleaned['LipidMolec'].tolist() == ['PC 34:1', 'PE 36:2']
+        assert cleaned.set_index('LipidMolec').loc['PE 36:2', 'BaseRt'] == 13.0
+
+
 class TestGenericCleanerClassKeyEdgeCases:
     """
     Edge case tests for ClassKey column handling in Generic format.
