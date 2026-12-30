@@ -264,11 +264,29 @@ def _display_whats_new() -> None:
           species' signal is in another adduct. Then the class uses its species' main adduct,
           so they are no longer removed, and the note after cleaning flags that its
           normalization is approximate. Choose the adduct per class to match the standard anyway
+        - **AI Studio: Adducts and Isomer Peaks Together**: When a long-format export (Skyline,
+          for example) repeats a lipid in one sample both as other adducts and as separate peaks
+          within one adduct, Transform to Generic explains both in its first reply and proposes
+          both steps: one adduct per lipid class, the one with most signal, saying when the
+          class's standard was measured in another; then the peaks summed or kept apart
+        - **AI Studio Keeps Retention Times**: Transform to Generic keeps a retention time
+          column, as `RT`, so the converted file gets the retention time check. When peaks are
+          summed, each lipid keeps its largest peak's retention time
 
         ### Bug Fixes
         - **Retention Times After Normalization**: MS-DIAL data normalized with internal
           standards lost its retention times, so the Retention Time Analysis panel disappeared.
           Retention times and masses are now kept for every format
+        - Fixed Ask Your Data reading the wrong samples' values after conditions were merged,
+          so its fold changes could contradict the app's own figures
+
+        ### UI/UX Improvements
+        - **AI Studio Checks Before Dropping Lipids**: Before an adduct choice removes more than
+          10% of the lipids, Transform to Generic says how many and offers each lipid's own main
+          adduct instead. Before building the table it checks that no lipid appears twice in a
+          sample, and says so instead of failing
+        - **Suggested Questions Only at the Start**: Transform to Generic offers its suggested
+          questions only before the conversation starts
         """)
 
     with st.expander("Version 1.6 (December 25, 2026)", expanded=False):
