@@ -42,8 +42,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends poppler-utils \
 # R packages: IsoCorrectoR (Bioconductor) + jsonlite (our wrapper reads a JSON
 # config). Verified in the same layer so a broken install fails the build
 # rather than surfacing at runtime as a missing-package error.
+# CRAN is set once, through options(repos), so BiocManager fetches
+# IsoCorrectoR's CRAN dependencies from it too. Not cloud.r-project.org: in
+# December 2026 its CDN answered some packages with a redirect to a 404.
 RUN if [ "$WITH_R" = "1" ]; then \
-        Rscript -e 'install.packages(c("BiocManager", "jsonlite"), repos="https://cloud.r-project.org"); \
+        Rscript -e 'options(repos=c(CRAN="https://cran.r-project.org")); \
+                    install.packages(c("BiocManager", "jsonlite")); \
                     BiocManager::install("IsoCorrectoR", ask=FALSE, update=FALSE)' \
         && Rscript -e 'stopifnot(requireNamespace("IsoCorrectoR", quietly=TRUE), requireNamespace("jsonlite", quietly=TRUE)); \
                        cat("IsoCorrectoR", as.character(packageVersion("IsoCorrectoR")), "OK\n")'; \
