@@ -416,6 +416,23 @@ class TestTheSuggestedQuestions:
         at = studio.upload('skyline.csv', repeated.encode())
         assert "Transform my data to Generic format" in _suggested(at, 'Transform to Generic')
 
+    def test_transform_suggests_only_before_the_conversation(self, studio):
+        """2026-12-23, Wei: after the AI asked her a question, the button
+        still offered "Transform my data to Generic format", and she sent
+        it again."""
+        from app.models.chat import ChatMessage
+        from tests.conftest import make_skyline_long
+        long = make_skyline_long()
+        repeated = long.to_csv(index=False) + long.head(1).to_csv(index=False, header=False)
+        at = studio.upload('skyline.csv', repeated.encode())
+        session = at.session_state['chat_transform_session']
+        for role, text in [('user', "Transform my data to Generic format"),
+                           ('assistant', "Which adduct should I keep?")]:
+            session = session.add_message(ChatMessage(role=role, content=text))
+        at.session_state['chat_transform_session'] = session
+        at.run()
+        assert _suggested(at, 'Transform to Generic') == []
+
 
 class TestAnUploadsLipidColumn:
     """2026-11-22 feedback, "KeyError: 'LipidMolec'": the lipid column

@@ -113,13 +113,17 @@ def render_transform_chat(source_df) -> None:
     # preview — sits together; tiles come after as next-step prompts).
     _render_transform_preview()
 
-    # Example prompts: converting, or cleaning data that needs no converting.
+    # Example prompts, to start the conversation only: converting, or
+    # cleaning data that needs no converting. Once it has started they
+    # would repeat the opening request over the AI's own question (Wei,
+    # 2026-12-23, sent "Transform my data" twice).
     diagnostic = st.session_state.get('chat_transform_diagnostic')
-    render_example_prompts(
-        _CLEANING_PROMPTS if diagnostic and diagnostic.is_supported
-        else _EXAMPLE_PROMPTS,
-        "tf", "chat_pending_prompt_transform",
-    )
+    if not session.messages:
+        render_example_prompts(
+            _CLEANING_PROMPTS if diagnostic and diagnostic.is_supported
+            else _EXAMPLE_PROMPTS,
+            "tf", "chat_pending_prompt_transform",
+        )
     if usage_refused():
         return
 
