@@ -1175,6 +1175,14 @@ class TestRegroup:
             its = pooled._df[[f"concentration[{s}]" for s in pooled._own_samples(condition)]]
             np.testing.assert_array_equal(mine.to_numpy(), its.to_numpy())
 
+    def test_sample_columns_are_dfs_columns(self, split):
+        """2026-12-30 eval: the AI selected df[pooled.samples_for(...)],
+        bare names, and got a KeyError."""
+        pooled = split.regroup({"WT": ["WT"], "KO": ["KO-A", "KO-B"]})
+        assert pooled.sample_columns("KO") == [
+            "concentration[s5]", "concentration[s6]", "concentration[s7]"]
+        assert set(pooled.sample_columns("WT")) <= set(split._df.columns)
+
     def test_regrouping_twice_still_names_the_users_columns(self, split):
         once = split.regroup({"WT": ["WT"], "KO": ["KO-A", "KO-B"]})
         twice = once.regroup({"KO": ["KO"]})

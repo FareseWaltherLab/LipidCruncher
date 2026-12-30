@@ -254,6 +254,15 @@ class PipelineAPI:
         (whose own copy of the data is renumbered)."""
         return [self._source_names.get(s, s) for s in self._own_samples(condition)]
 
+    def sample_columns(self, condition: str) -> List[str]:
+        """Return the columns of the user's ``df`` holding ``condition``'s
+        samples (``concentration[s4]``, ...), also on a regrouped ``lc``.
+        The AI used ``samples_for``'s bare names as columns (2026-12-30
+        eval), a KeyError."""
+        prefix = ('concentration' if _sample_columns(self._df, 'concentration')
+                  else 'intensity')
+        return [f'{prefix}[{s}]' for s in self.samples_for(condition)]
+
     def _own_samples(self, condition: str) -> List[str]:
         """The sample names of ``condition`` in this lc's own data."""
         self._require_experiment()

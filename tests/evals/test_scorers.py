@@ -640,7 +640,7 @@ def test_pg_correlation_reference_counts_the_planted_inverse_pairs():
 # lc methods that are not analyses of their own: introspection, a copy, and
 # helpers that draw what another call returned.
 _NOT_ANALYSES = {
-    "with_dataframe", "conditions", "condition_colors", "samples_for",
+    "with_dataframe", "conditions", "condition_colors", "samples_for", "sample_columns",
     "available_classes", "combine_pies", "colored_bars", "internal_standards",
 }
 _ANALYSES = sorted(
