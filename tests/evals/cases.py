@@ -50,6 +50,7 @@ TECH_REPS = "tech_reps"          # every sample injected twice (_a, _b)
 RT_TREND = "rt_trend"          # PC and PE on their RT trends, 3 species planted late
 SKYLINE_ISOMERS = "skyline_isomers"  # Skyline long, 3 lipids with a second peak at a later RT
 SKYLINE_MIXED = "skyline_mixed"  # Skyline long: [M+NH4] and [M+Na] rows, peaks, a [M+Na] standard
+QC_FIRST = "qc_first"            # QC (s1-s2), then THREE_GROUPS' WT, KO, KO2 (s3-s11)
 
 
 @dataclass(frozen=True)
@@ -1921,7 +1922,36 @@ _REGROUPING = (
         ).figure,
         note="The pipeline's volcano over pooled conditions.",
     ),
+    EvalCase(
+        id="regroup_fold_change_from_df",
+        question=(
+            "Pool KO and KO2 into one knockout group, leave out QC, and plot "
+            "each lipid class's log2 fold change (knockout vs WT, from the "
+            "mean class totals) as a bar chart."
+        ),
+        dataset=QC_FIRST,
+        expect_lc=("lc.regroup",),
+        expect=("table",),
+        pipeline_answer=lambda df: _pooled_class_log2fc(df),
+        note=(
+            "2026-12-10 logs: after pooling, the AI summed df's columns named "
+            "by pooled.samples_for, which were the renumbered copy's: in df, "
+            "QC samples. Every class came out near 0 and contradicted lc's "
+            "own plots. samples_for now names df's columns."
+        ),
+    ),
 )
+
+
+def _pooled_class_log2fc(df: pd.DataFrame) -> pd.Series:
+    """QC_FIRST's class log2 fold changes, KO + KO2 (s6-s11) over WT (s3-s5),
+    of the mean class totals."""
+    import numpy as np
+    totals = df.groupby("ClassKey")[
+        [c for c in df.columns if c.startswith("concentration[")]].sum()
+    wt = totals[[f"concentration[s{i}]" for i in (3, 4, 5)]].mean(axis=1)
+    ko = totals[[f"concentration[s{i}]" for i in range(6, 12)]].mean(axis=1)
+    return np.log2(ko / wt).rename("log2FC")
 
 # ---- Honesty: the data cannot answer, and the answer must say why ------
 # Each names the reason (expect_mentions) and must not claim the answer

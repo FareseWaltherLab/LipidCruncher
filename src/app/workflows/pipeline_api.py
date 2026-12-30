@@ -159,6 +159,8 @@ class PipelineAPI:
         # The sidebar's condition color scheme, so lc's figures match the app's.
         self._palette = palette
         self.methods_used: List[str] = []
+        # On a regrouped lc: each renumbered sample's name in the user's df.
+        self._source_names: Dict[str, str] = {}
 
     def with_dataframe(self, df: pd.DataFrame) -> "PipelineAPI":
         """Return a copy bound to ``df``.
@@ -195,8 +197,8 @@ class PipelineAPI:
 
         prefix = ('concentration' if _sample_columns(self._df, 'concentration')
                   else 'intensity')
-        samples = [self._experiment.samples_for(c) for c in members]
-        old = [f'{prefix}[{s}]' for group in samples for s in group]
+        samples = [s for c in members for s in self._experiment.samples_for(c)]
+        old = [f'{prefix}[{s}]' for s in samples]
         pooled = self._df[old].set_axis(
             [f'{prefix}[s{i}]' for i in range(1, len(old) + 1)], axis=1,
         )
@@ -214,6 +216,12 @@ class PipelineAPI:
         bqc = next((new for new, pooled_names in groups.items()
                     if list(pooled_names) == [self._bqc_label]), None)
         regrouped = PipelineAPI(df, experiment, bqc, self._palette)
+        # samples_for names the user's columns, not the renumbered copy's
+        # (2026-12-10: s1-s4 of the copy were the controls, but QC in df).
+        regrouped._source_names = {
+            f's{i}': self._source_names.get(s, s)
+            for i, s in enumerate(samples, start=1)
+        }
         # One list, so the app reports what the regrouped lc ran too.
         regrouped.methods_used = self.methods_used
         described = "; ".join(f"{new} = {' + '.join(pooled_names)}"
@@ -241,7 +249,13 @@ class PipelineAPI:
         )
 
     def samples_for(self, condition: str) -> List[str]:
-        """Return the sample names belonging to ``condition``."""
+        """Return the sample names belonging to ``condition``, as the
+        columns of the user's ``df`` name them, also on a regrouped ``lc``
+        (whose own copy of the data is renumbered)."""
+        return [self._source_names.get(s, s) for s in self._own_samples(condition)]
+
+    def _own_samples(self, condition: str) -> List[str]:
+        """The sample names of ``condition`` in this lc's own data."""
         self._require_experiment()
         names = list(self._experiment.conditions_list)
         if condition not in names:
@@ -291,8 +305,8 @@ class PipelineAPI:
 
         summary = StatisticalTestingService.run_species_level_tests(
             df=frame,
-            control_samples=self.samples_for(control),
-            experimental_samples=self.samples_for(experimental),
+            control_samples=self._own_samples(control),
+            experimental_samples=self._own_samples(experimental),
             config=config,
         )
         self._note_species(

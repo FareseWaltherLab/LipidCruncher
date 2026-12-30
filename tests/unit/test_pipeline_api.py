@@ -1161,6 +1161,25 @@ class TestRegroup:
             pooled.compare_classes(), lc.compare_classes(),
         )
 
+    def test_samples_for_names_the_users_columns(self, split):
+        """2026-12-10 logs: after pooling, the AI summed df's columns for
+        pooled.samples_for('sgControl'), which named the renumbered copy's
+        s1-s4: in df, QC samples. Every class fold change came out near 0
+        and contradicted lc's own plots."""
+        pooled = split.regroup({"WT": ["WT"], "KO": ["KO-A", "KO-B"]})
+        assert pooled.samples_for("WT") == split.samples_for("WT") == ["s2", "s3", "s4"]
+        assert pooled.samples_for("KO") == ["s5", "s6", "s7"]
+        # df's columns by those names hold the values the pooled lc analyses.
+        for condition in ("WT", "KO"):
+            mine = split._df[[f"concentration[{s}]" for s in pooled.samples_for(condition)]]
+            its = pooled._df[[f"concentration[{s}]" for s in pooled._own_samples(condition)]]
+            np.testing.assert_array_equal(mine.to_numpy(), its.to_numpy())
+
+    def test_regrouping_twice_still_names_the_users_columns(self, split):
+        once = split.regroup({"WT": ["WT"], "KO": ["KO-A", "KO-B"]})
+        twice = once.regroup({"KO": ["KO"]})
+        assert twice.samples_for("KO") == ["s5", "s6", "s7"]
+
     def test_the_order_of_the_groups_is_the_new_order(self, lc):
         swapped = lc.regroup({"KO": ["KO"], "WT": ["WT"]})
         assert swapped.conditions() == ["KO", "WT"]
@@ -1198,7 +1217,7 @@ class TestRegroup:
         intensity = df.rename(columns=lambda c: c.replace("concentration[", "intensity["))
         lc = PipelineAPI(intensity, experiment)
         pooled = lc.regroup({"KO": ["KO"], "WT": ["WT"]})
-        assert pooled.samples_for("KO") == ["s1", "s2", "s3"]
+        assert pooled.samples_for("KO") == ["s4", "s5", "s6"]  # the user's names
         pd.testing.assert_frame_equal(
             pooled.compare_species("WT", "KO"), lc.compare_species("WT", "KO"),
         )

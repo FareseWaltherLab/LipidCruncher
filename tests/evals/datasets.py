@@ -68,6 +68,20 @@ def load_dataset(name: str):
         return df, ExperimentConfig(
             conditions_list=["WT", "KO", "KO2"], number_of_samples_list=[3, 3, 3],
         )
+    if name == C.QC_FIRST:
+        df = ref.load_canonical()
+        wt_mean = df[[f"concentration[s{i}]" for i in (1, 2, 3)]].mean(axis=1)
+        moved = {f"concentration[s{i}]": f"concentration[s{i + 2}]" for i in range(1, 7)}
+        df = df.rename(columns=moved)
+        for ko, new in zip((6, 7, 8), (9, 10, 11)):
+            df[f"concentration[s{new}]"] = df[f"concentration[s{ko}]"] * 0.5
+        qc = pd.DataFrame({"concentration[s1]": 2 * wt_mean, "concentration[s2]": 2.1 * wt_mean})
+        names = [c for c in df.columns if not c.startswith("concentration[")]
+        samples = [f"concentration[s{i}]" for i in range(3, 12)]
+        df = pd.concat([df[names], qc, df[samples]], axis=1)
+        return df, ExperimentConfig(
+            conditions_list=["QC", "WT", "KO", "KO2"], number_of_samples_list=[2, 3, 3, 3],
+        )
     if name == C.UNEQUAL:
         return ref.load_unequal(), ExperimentConfig(
             conditions_list=["WT", "KO"], number_of_samples_list=[3, 4],

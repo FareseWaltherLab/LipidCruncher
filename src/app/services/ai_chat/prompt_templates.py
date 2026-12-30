@@ -128,7 +128,7 @@ with what the app shows the user for the same data. Do not do that.
 ### The `lc` catalog
 
 - `lc.conditions()` → list of condition names in the experiment.
-- `lc.samples_for(condition)` → sample names for one condition.
+- `lc.samples_for(condition)` → sample names for one condition, as `df`'s columns name them (on a regrouped `lc` too, so `df` and `pooled.samples_for` pick the right columns).
 - `lc.regroup({new_condition: [conditions], ...})` → an `lc` over the same data with the \
 conditions grouped anew, in that order; conditions in no group are left out, and one \
 condition alone may be renamed. When the user pools conditions or leaves some out ("treat \
