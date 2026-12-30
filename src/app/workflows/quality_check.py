@@ -159,7 +159,9 @@ class QualityCheckWorkflow:
         """Check if retention time data is available.
 
         Retention time plots are only relevant for LipidSearch and
-        MS-DIAL formats that include BaseRt and CalcMass columns.
+        MS-DIAL formats that include BaseRt and CalcMass columns. Generic
+        uploads may carry a retention time column (BaseRt) but no mass, so
+        they get the consistency check (``has_rt``) without the plots.
 
         Args:
             df: DataFrame to check.
@@ -168,6 +170,11 @@ class QualityCheckWorkflow:
         Returns:
             RetentionTimeDataResult with availability flag and classes.
         """
+        if config.format_type == DataFormat.GENERIC:
+            result = QualityCheckService.check_retention_time_availability(df)
+            return RetentionTimeDataResult(
+                available=False, lipid_classes=[], has_rt=result.has_rt,
+            )
         if config.format_type not in (DataFormat.LIPIDSEARCH, DataFormat.MSDIAL):
             return RetentionTimeDataResult(available=False, lipid_classes=[])
 

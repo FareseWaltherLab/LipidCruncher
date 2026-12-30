@@ -311,8 +311,10 @@ class NormalizationWorkflow:
         """
         Store essential columns that need to be restored after normalization.
 
-        For LipidSearch format, CalcMass and BaseRt are needed for downstream
-        analysis but may be lost during normalization.
+        CalcMass and BaseRt (LipidSearch, MS-DIAL, and Generic uploads with a
+        retention time column) are needed by the retention time plots and
+        check, but internal standard normalization rebuilds the frame without
+        them. Any format that has them keeps them.
 
         Args:
             df: Input DataFrame
@@ -323,13 +325,11 @@ class NormalizationWorkflow:
         """
         stored = {}
 
-        if data_format == DataFormat.LIPIDSEARCH:
-            essential = ['CalcMass', 'BaseRt']
-            for col in essential:
-                if col in df.columns:
-                    # Key by LipidMolec: the service rebuilds the frame with a
-                    # fresh index, so the original row index is meaningless.
-                    stored[col] = pd.Series(df[col].values, index=df['LipidMolec'].values)
+        for col in ('CalcMass', 'BaseRt'):
+            if col in df.columns:
+                # Key by LipidMolec: the service rebuilds the frame with a
+                # fresh index, so the original row index is meaningless.
+                stored[col] = pd.Series(df[col].values, index=df['LipidMolec'].values)
 
         return stored
 

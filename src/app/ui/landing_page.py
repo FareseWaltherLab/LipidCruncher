@@ -202,6 +202,10 @@ def _display_whats_new() -> None:
           Flags in the weakest quarter by abundance are marked low signal
         - **Flags on the Retention Time Plots**: In Individual Mode, flagged species are drawn
           in red on each class's retention time vs. mass plot
+        - **Retention Times in Generic Files**: A Generic file can carry a retention time column
+          headed `BaseRt`, `RT` or `Retention time`. It is kept as retention time instead of
+          being read as a sample, and the Quality Check runs the consistency check on it (the
+          retention time vs. mass plots need a mass column, which Generic files lack)
 
         ### UI/UX Improvements
         - **One Retention Time Section**: The retention time vs. mass plots and the new check

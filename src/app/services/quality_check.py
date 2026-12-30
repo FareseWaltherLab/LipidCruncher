@@ -59,9 +59,12 @@ class RetentionTimeDataResult:
         available: Whether retention time data is available
             (BaseRt and CalcMass columns present).
         lipid_classes: List of available lipid classes (sorted by frequency).
+        has_rt: Whether a BaseRt column is present, which is all the
+            consistency check needs (the mass plots also need CalcMass).
     """
     available: bool
     lipid_classes: List[str]
+    has_rt: bool = False
 
 
 @dataclass
@@ -191,7 +194,9 @@ class QualityCheckService:
         if has_rt and 'ClassKey' in df.columns:
             classes = df['ClassKey'].value_counts().index.tolist()
 
-        return RetentionTimeDataResult(available=has_rt, lipid_classes=classes)
+        return RetentionTimeDataResult(
+            available=has_rt, lipid_classes=classes, has_rt='BaseRt' in df.columns,
+        )
 
     # ============================================================
     # Pairwise Correlation

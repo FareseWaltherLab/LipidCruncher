@@ -387,7 +387,8 @@ def _render_bqc_filtering(
 
 def _display_retention_time(df: pd.DataFrame, config: QualityCheckConfig) -> pd.DataFrame:
     """Retention time plots and the consistency check, in one expander
-    (LipidSearch/MS-DIAL only).
+    (LipidSearch/MS-DIAL; the check alone for Generic data with retention
+    times, which has no mass for the plots).
 
     Returns the (potentially filtered) DataFrame.
     """
@@ -397,13 +398,14 @@ def _display_retention_time(df: pd.DataFrame, config: QualityCheckConfig) -> pd.
     st.session_state.qc_rt_check_removed = []
     st.session_state.qc_rt_check_kept = []
     rt_result = QualityCheckWorkflow.check_retention_time_availability(df, config)
-    if not rt_result.available:
+    if not (rt_result.available or rt_result.has_rt):
         return df
 
     with st.expander('Retention Time Analysis'):
-        st.markdown("### Retention Time vs. Mass")
-        _display_retention_time_plots(df, rt_result.lipid_classes)
-        st.markdown("---")
+        if rt_result.available:
+            st.markdown("### Retention Time vs. Mass")
+            _display_retention_time_plots(df, rt_result.lipid_classes)
+            st.markdown("---")
         st.markdown("### Consistency Check")
         return _display_retention_time_check(df)
 

@@ -8,6 +8,8 @@ For the generic format, input data are organized with a dedicated column for lip
 
 For example, in a study with 12 biological samples—four replicates of three biological conditions—the dataset would consist of rows corresponding to distinct lipid species (e.g., PC 16:0_18:2). The first column lists unique lipid identifiers followed by twelve columns each containing the intensity/abundance values for this lipid detected in each sample. All inputs must be provided as CSV files.
 
+A column headed BaseRt, RT or Retention time (case-insensitive), anywhere after the lipid identifiers, is read as each species' retention time in minutes rather than as a sample, and enables the retention time consistency check (S4.5). When rows of one name are summed (S2.2), the combined species keeps the retention time of its largest row. Until 2026-12 such a column was read as a sample.
+
 ## S1.2 LipidSearch Format
 
 LipidSearch files include the following columns:
@@ -77,6 +79,8 @@ During data standardization, LipidCruncher ensures uniform column naming to stre
 - The column containing lipid species information, including class and structural details, is standardized as "LipidMolec"
 
 - Intensity data for each sample are formatted as "intensity[S₁]," "intensity[S₂]," ..., "intensity[Sₙ]," where N corresponds to the total number of samples in the experiment
+
+- A retention time column, where the format has one, is standardized as "BaseRt" (LipidSearch, MS-DIAL, and Generic files with a column headed BaseRt, RT or Retention time)
 
 ## S2.2 Initial Filtering
 
@@ -238,7 +242,7 @@ Outlier identification: Samples falling outside the 95% confidence ellipses may 
 
 ## S4.5 Retention Time Consistency Check
 
-Applies to: LipidSearch and MS-DIAL formats only (formats that report retention times)
+Applies to: LipidSearch and MS-DIAL formats, and Generic files with a retention time column (S1.1). The retention time vs. mass plots that accompany the check need a calculated mass, so they are drawn for LipidSearch and MS-DIAL only.
 
 Rationale: On reversed-phase liquid chromatography, the retention times of species within one lipid class follow their acyl chains: retention time rises with the total number of carbons and falls with the number of double bonds. A species far from its class's trend is likely misannotated (an isobaric species assigned by the search software) or affected by noise. The check fits this trend for each class and flags species far from it for review. The trend is refitted on every upload, so it adapts to each laboratory's column, gradient and instrument, and to absolute retention time shifts between runs.
 

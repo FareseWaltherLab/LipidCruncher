@@ -1,14 +1,28 @@
 """
 Generic format: a lipid name column, an optional ClassKey column, then one
-column per sample.
+column per sample. A column headed as retention time (RT_HEADERS), anywhere
+after the names, is kept as BaseRt instead of being read as a sample.
 """
 
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
 import pandas as pd
 
 from app.services import lipid_names
 from app.services.standardization.result import StandardizationResult
+
+
+# Headers (any case) read as retention time rather than as a sample.
+RT_HEADERS = ('basert', 'rt', 'retention time')
+
+
+def find_rt_column(df: pd.DataFrame) -> Optional[int]:
+    """Position of the first column after the names headed as retention
+    time, or None."""
+    for i, col in enumerate(df.columns[1:], start=1):
+        if str(col).lower().strip() in RT_HEADERS:
+            return i
+    return None
 
 
 def is_classkey_column(df: pd.DataFrame, col_idx: int) -> bool:
@@ -45,6 +59,13 @@ def process(df: pd.DataFrame) -> StandardizationResult:
     if not isinstance(df, pd.DataFrame):
         return StandardizationResult(False, "Expected a DataFrame for Generic format")
 
+    rt_idx = find_rt_column(df)
+    rt_values = None
+    if rt_idx is not None:
+        rt_name = df.columns[rt_idx]
+        rt_values = pd.to_numeric(df.iloc[:, rt_idx], errors='coerce').to_numpy()
+        df = df.iloc[:, [i for i in range(len(df.columns)) if i != rt_idx]]
+
     if len(df.columns) < 2:
         return StandardizationResult(
             False, "Dataset must have at least 2 columns: lipid names and one intensity column"
@@ -74,6 +95,11 @@ def process(df: pd.DataFrame) -> StandardizationResult:
         result_df['ClassKey'] = result_df['LipidMolec'].apply(
             lipid_names.infer_class_key
         )
+    if rt_values is not None:
+        result_df['BaseRt'] = rt_values
+        mapping_df = pd.concat([mapping_df, pd.DataFrame({
+            'standardized_name': ['BaseRt'], 'original_name': [rt_name],
+        })], ignore_index=True)
 
     return StandardizationResult(
         success=True,

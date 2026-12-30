@@ -198,6 +198,7 @@ GENERIC_REQUIREMENTS = """
 |----------|---------|
 | Column 1 | Lipid names |
 | Column 2 | *(optional)* Lipid class — see below |
+| Any column after the names | *(optional)* Retention time — see below |
 | Remaining columns | Sample intensities (one column per sample) |
 
 **Optional class column.** If the second column holds lipid classes rather than
@@ -205,9 +206,18 @@ numbers, it is used directly as `ClassKey`. It is recognized either by the
 header `ClassKey` or by its content (short, mostly letters, not numeric). Keep
 it if you have it — otherwise the class is inferred from the lipid name.
 
-**⚠️ Important:** apart from that one optional class column, **every remaining
-column is read as a sample**, whatever it contains. A stray metadata column
-becomes a phantom sample, so remove metadata before upload.
+**Optional retention time column.** A column headed `BaseRt`, `RT` or
+`Retention time` (any capitalization), in minutes, is kept as each lipid's
+retention time instead of being read as a sample. Quality Check then offers the
+retention time consistency check, which flags species far from their class's
+retention time trend. (The retention time vs. mass plots need a mass column, so
+they are shown for LipidSearch and MS-DIAL data only.) A file uploaded before
+this rule with a column so named had it read as a sample; it is now read as
+retention time, which changes that file's results.
+
+**⚠️ Important:** apart from those optional class and retention time columns,
+**every remaining column is read as a sample**, whatever it contains. A stray
+metadata column becomes a phantom sample, so remove metadata before upload.
 
 ---
 
@@ -229,6 +239,7 @@ becomes a phantom sample, so remove metadata before upload.
 - Hydroxyl notation normalized (`;2O` → `;O2`)
 - ClassKey extracted from lipid names
 - Intensity columns renamed to `intensity[s1]`, `intensity[s2]`, ...
+- A retention time column renamed to `BaseRt`
 """
 
 
